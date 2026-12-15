@@ -622,8 +622,9 @@ class PetOverlayService : Service() {
         ))
 
         addRow(listOf(
-            chip("✕ Close Pet Only", "#7C2D12") { closeFloatingPetsOnly() },
-            chip("⏹ Close All", "#881337") { dismissQuickMenu(); stopSelf() },
+            chip("🔋 Pill", "#0F766E") { dismissQuickMenu(); showPillQuickMenu(anchorX, anchorY) },
+            chip("✕ Pet", "#7C2D12") { closeFloatingPetsOnly() },
+            chip("⏹ All", "#881337") { dismissQuickMenu(); stopSelf() },
             chip("⚙️ App", "#1D4ED8") {
                 dismissQuickMenu()
                 startActivity(Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
@@ -898,7 +899,8 @@ class PetOverlayService : Service() {
             val initX = if (savedX >= 0) savedX.coerceIn(0, (screenW - bw).coerceAtLeast(0)) else (screenW - bw - (96 * dp).toInt()).coerceAtLeast(0)
             val sbRes = resources.getIdentifier("status_bar_height", "dimen", "android")
             val sbH = if (sbRes > 0) resources.getDimensionPixelSize(sbRes) else (28 * dp).toInt()
-            val initY = if (savedY >= 0) savedY.coerceIn(0, (screenH - bh).coerceAtLeast(0)) else (sbH + (10 * dp).toInt())
+            val minY = -(12 * dp).toInt()
+            val initY = if (savedY > -9000) savedY.coerceIn(minY, (screenH - bh).coerceAtLeast(0)) else (sbH + (10 * dp).toInt())
 
             val blp = WindowManager.LayoutParams(
                 bw, bh,
@@ -1153,7 +1155,7 @@ class PetOverlayService : Service() {
                             val screenW = resources.displayMetrics.widthPixels
                             val screenH = resources.displayMetrics.heightPixels
                             lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
-                            lp.y = (startY + dy).coerceIn(0, (screenH - lp.height).coerceAtLeast(0))
+                            lp.y = (startY + dy).coerceIn(-(12 * resources.displayMetrics.density).toInt(), (screenH - lp.height).coerceAtLeast(0))
                             runCatching { wm.updateViewLayout(this, lp) }
                             dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
                         }

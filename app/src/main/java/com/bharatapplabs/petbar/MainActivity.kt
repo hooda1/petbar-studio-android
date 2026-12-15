@@ -224,7 +224,7 @@ class MainActivity : AppCompatActivity() {
             background = cardBg("#E2E8F0", "#CBD5E1", 10, 1)
             setOnClickListener {
                 PetConfig.setBarPosX(this@MainActivity, -1)
-                PetConfig.setBarPosY(this@MainActivity, -1)
+                PetConfig.setBarPosY(this@MainActivity, -9999)
                 PetConfig.setPillLocked(this@MainActivity, false)
                 refreshOverlay()
                 Toast.makeText(this@MainActivity, "Battery pill centered below status bar!", Toast.LENGTH_SHORT).show()

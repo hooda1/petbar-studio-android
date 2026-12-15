@@ -160,7 +160,7 @@ object PetConfig {
     fun getBarPosX(ctx: Context): Int = sp(ctx).getInt("bar_pos_x", -1)
     fun setBarPosX(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_pos_x", v).apply() }
 
-    fun getBarPosY(ctx: Context): Int = sp(ctx).getInt("bar_pos_y", -1)
+    fun getBarPosY(ctx: Context): Int = sp(ctx).getInt("bar_pos_y", -9999)
     fun setBarPosY(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_pos_y", v).apply() }
 
     fun getPetCount(ctx: Context): Int = sp(ctx).getInt("pet_count", 1).coerceIn(1, 4)

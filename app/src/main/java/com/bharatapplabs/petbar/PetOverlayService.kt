@@ -23,6 +23,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import kotlin.math.abs
+import kotlin.random.Random
 
 class PetOverlayService : Service() {
     companion object {
@@ -33,12 +35,17 @@ class PetOverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private var barView: StatusBarOverlayView? = null
+    private var barParams: WindowManager.LayoutParams? = null
     private var petView: FloatingPetView? = null
     private var petParams: WindowManager.LayoutParams? = null
 
     private var batteryLevel = 85
     private var isCharging = false
     private var animPhase = 0f
+    private var petVx = 4.5f
+    private var petVy = 0f
+    private var petFloorY = 240
+    private var isDragging = false
     private val handler = Handler(Looper.getMainLooper())
 
     private val batteryReceiver = object : BroadcastReceiver() {
@@ -53,12 +60,37 @@ class PetOverlayService : Service() {
 
     private val ticker = object : Runnable {
         override fun run() {
-            animPhase += 0.22f
+            animPhase += 0.24f
             barView?.invalidate()
+            stepPetPhysics()
             petView?.invalidate()
             val delay = if (PetConfig.isFpsSaver(this@PetOverlayService)) 42L else 16L
             handler.postDelayed(this, delay)
         }
+    }
+
+    private fun stepPetPhysics() {
+        val pv = petView ?: return
+        val lp = petParams ?: return
+        if (isDragging || !PetConfig.isAutoWalk(this)) return
+
+        val screenW = resources.displayMetrics.widthPixels
+        val maxX = (screenW - lp.width).coerceAtLeast(10)
+        lp.x = (lp.x + petVx.toInt()).coerceIn(0, maxX)
+        if (lp.x <= 0) petVx = abs(petVx)
+        if (lp.x >= maxX) petVx = -abs(petVx)
+
+        if (petVy != 0f || lp.y < petFloorY) {
+            petVy += 1.8f
+            lp.y = (lp.y + petVy.toInt()).coerceAtMost(petFloorY)
+            if (lp.y >= petFloorY) {
+                lp.y = petFloorY
+                petVy = 0f
+            }
+        } else if (Random.nextFloat() < 0.015f) {
+            petVy = -19f
+        }
+        runCatching { wm.updateViewLayout(pv, lp) }
     }
 
     override fun onCreate() {
@@ -85,8 +117,8 @@ class PetOverlayService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("PetBar Studio is live")
-            .setContentText("Zero ads • Live emoji battery & Shimeji pet active")
+            .setContentTitle("PetBar Studio v${BuildConfig.VERSION_NAME} is live")
+            .setContentText("Zero ads • Live emoji battery & walking Shimeji pet")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .build()
@@ -95,22 +127,23 @@ class PetOverlayService : Service() {
 
     private fun attachOverlays() {
         val dp = resources.displayMetrics.density
-        val barLp = WindowManager.LayoutParams(
+        barParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
-            (34 * dp).toInt(),
+            (32 * dp).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = (10 * dp).toInt()
-            y = (4 * dp).toInt()
+            x = (PetConfig.getBarOffsetX(this@PetOverlayService) * dp).toInt()
+            y = (PetConfig.getBarOffsetY(this@PetOverlayService) * dp).toInt()
         }
         barView = StatusBarOverlayView(this)
-        wm.addView(barView, barLp)
+        wm.addView(barView, barParams)
 
         if (PetConfig.isShowFloatingPet(this)) {
             val pSize = (64 * dp).toInt()
+            petFloorY = (resources.displayMetrics.heightPixels * 0.72f).toInt()
             petParams = WindowManager.LayoutParams(
                 pSize, pSize,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -119,7 +152,7 @@ class PetOverlayService : Service() {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = (24 * dp).toInt()
-                y = (220 * dp).toInt()
+                y = petFloorY
             }
             petView = FloatingPetView(this)
             wm.addView(petView, petParams)
@@ -144,40 +177,36 @@ class PetOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     inner class StatusBarOverlayView(ctx: Context) : View(ctx) {
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DE181825") }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E6181825") }
         private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 12f * resources.displayMetrics.density
+            textSize = 11.5f * resources.displayMetrics.density
             isFakeBoldText = true
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val dp = resources.displayMetrics.density
-            val w = if (PetConfig.isShowSignalPet(context)) (132 * dp).toInt() else (98 * dp).toInt()
-            setMeasuredDimension(w, (34 * dp).toInt())
+            val w = if (PetConfig.isShowSignalPet(context)) (126 * dp).toInt() else (94 * dp).toInt()
+            setMeasuredDimension(w, (32 * dp).toInt())
         }
 
         override fun onDraw(canvas: Canvas) {
             val dp = resources.displayMetrics.density
-            val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            canvas.drawRoundRect(rect, 17 * dp, 17 * dp, bgPaint)
-
+            canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 16 * dp, 16 * dp, bgPaint)
             val mood = PetCanvasRenderer.moodFor(batteryLevel, isCharging)
             val mainPet = PetConfig.byId(PetConfig.getSelectedPet(context))
-            var curX = 18 * dp
-
+            var curX = 17 * dp
             if (PetConfig.isShowSignalPet(context)) {
-                PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 24 * dp, PetConfig.byId("cheeky_mouse"), "FULL", animPhase + 1.2f)
-                curX += 30 * dp
+                PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 22 * dp, PetConfig.byId("cheeky_mouse"), "FULL", animPhase + 1.2f)
+                curX += 28 * dp
             }
-            PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 26 * dp, mainPet, mood, animPhase)
+            PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 24 * dp, mainPet, mood, animPhase)
             txtPaint.color = when (mood) {
                 "PANIC", "CRITICAL" -> Color.parseColor("#FF7675")
                 "CHARGING" -> Color.parseColor("#55EFC4")
                 else -> Color.WHITE
             }
-            val lbl = "$batteryLevel%${if (isCharging) "+" else ""}"
-            canvas.drawText(lbl, curX + 16 * dp, height / 2f + 4.5f * dp, txtPaint)
+            canvas.drawText("$batteryLevel%${if (isCharging) "+" else ""}", curX + 15 * dp, height / 2f + 4f * dp, txtPaint)
         }
     }
 
@@ -190,13 +219,17 @@ class PetOverlayService : Service() {
         override fun onDraw(canvas: Canvas) {
             val mood = PetCanvasRenderer.moodFor(batteryLevel, isCharging)
             val pet = PetConfig.byId(PetConfig.getSelectedPet(context))
+            canvas.save()
+            if (petVx < 0) canvas.scale(-1f, 1f, width / 2f, height / 2f)
             PetCanvasRenderer.drawMascot(canvas, width / 2f, height / 2f, width * 0.9f, pet, mood, animPhase)
+            canvas.restore()
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val lp = petParams ?: return false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    isDragging = true
                     startX = lp.x; startY = lp.y
                     touchX = event.rawX; touchY = event.rawY
                     return true
@@ -205,6 +238,12 @@ class PetOverlayService : Service() {
                     lp.x = startX + (event.rawX - touchX).toInt()
                     lp.y = startY + (event.rawY - touchY).toInt()
                     wm.updateViewLayout(this, lp)
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    isDragging = false
+                    val moved = abs(event.rawX - touchX) + abs(event.rawY - touchY)
+                    if (moved < 18f) petVy = -22f else petFloorY = lp.y
                     return true
                 }
             }

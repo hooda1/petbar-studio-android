@@ -29,32 +29,26 @@ object PetConfig {
     )
 
     fun byId(id: String): PetStyle = PETS.firstOrNull { it.id == id } ?: PETS[0]
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun getSelectedPet(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pet_id", "blue_cat") ?: "blue_cat"
+    fun getSelectedPet(ctx: Context): String = sp(ctx).getString("pet_id", "blue_cat") ?: "blue_cat"
+    fun setSelectedPet(ctx: Context, id: String) = sp(ctx).edit().putString("pet_id", id).apply()
 
-    fun setSelectedPet(ctx: Context, id: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("pet_id", id).apply()
-    }
+    fun isShowSignalPet(ctx: Context): Boolean = sp(ctx).getBoolean("signal_pet", true)
+    fun setShowSignalPet(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("signal_pet", v).apply()
 
-    fun isShowSignalPet(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("signal_pet", true)
+    fun isShowFloatingPet(ctx: Context): Boolean = sp(ctx).getBoolean("floating_pet", true)
+    fun setShowFloatingPet(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("floating_pet", v).apply()
 
-    fun setShowSignalPet(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("signal_pet", v).apply()
-    }
+    fun isAutoWalk(ctx: Context): Boolean = sp(ctx).getBoolean("auto_walk", true)
+    fun setAutoWalk(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("auto_walk", v).apply()
 
-    fun isShowFloatingPet(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("floating_pet", true)
+    fun isFpsSaver(ctx: Context): Boolean = sp(ctx).getBoolean("fps_saver", true)
+    fun setFpsSaver(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("fps_saver", v).apply()
 
-    fun setShowFloatingPet(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("floating_pet", v).apply()
-    }
+    fun getBarOffsetX(ctx: Context): Int = sp(ctx).getInt("bar_offset_x", 125)
+    fun setBarOffsetX(ctx: Context, v: Int) = sp(ctx).edit().putInt("bar_offset_x", v).apply()
 
-    fun isFpsSaver(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("fps_saver", true)
-
-    fun setFpsSaver(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("fps_saver", v).apply()
-    }
+    fun getBarOffsetY(ctx: Context): Int = sp(ctx).getInt("bar_offset_y", 4)
+    fun setBarOffsetY(ctx: Context, v: Int) = sp(ctx).edit().putInt("bar_offset_y", v).apply()
 }

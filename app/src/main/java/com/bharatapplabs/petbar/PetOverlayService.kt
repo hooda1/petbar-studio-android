@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -80,11 +82,13 @@ class PetOverlayService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
+                    PetConfig.setMoodOverride(this@PetOverlayService, "")
                     isCharging = true; latestCharging = true; alarmFiredForCycle = false
                     triggerReaction("Yum! ⚡")
                     forceRedraw()
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    PetConfig.setMoodOverride(this@PetOverlayService, "")
                     isCharging = false; latestCharging = false; alarmFiredForCycle = false
                     triggerReaction(if (batteryLevel < 20) "Feed me! 🪫" else "Let's play!")
                     forceRedraw()
@@ -194,6 +198,7 @@ class PetOverlayService : Service() {
         super.onCreate()
         isRunning = true
         isPaused = false
+        PetConfig.setMoodOverride(this, "")
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundCompat()
         val filter = IntentFilter().apply {
@@ -784,6 +789,64 @@ class PetOverlayService : Service() {
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(chipRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(4); bottomMargin = d(8) })
 
+        // Daily Habits Checklist (+15 XP each, auto-resets daily)
+        card.addView(TextView(this).apply {
+            text = "Daily Habits (+15 XP each):"
+            textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#00FFA3"))
+            setPadding(0, d(2), 0, d(4))
+        })
+        val habRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((hid, hlabel) in PetConfig.DAILY_HABITS) {
+            val doneInit = PetConfig.isHabitDone(this, hid)
+            val hb = TextView(this).apply {
+                text = if (doneInit) "✓ $hlabel" else hlabel
+                textSize = 10f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); setPadding(d(4), d(6), d(4), d(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (doneInit) "#059669" else "#1E293B")); cornerRadius = d(9).toFloat()
+                }
+                setOnClickListener { v ->
+                    val nv = PetConfig.toggleHabit(this@PetOverlayService, hid)
+                    (v as TextView).text = if (nv) "✓ $hlabel" else hlabel
+                    v.background = GradientDrawable().apply {
+                        setColor(Color.parseColor(if (nv) "#059669" else "#1E293B")); cornerRadius = d(9).toFloat()
+                    }
+                    if (nv) triggerReaction("+15 XP! $hlabel 🎉", 2400L)
+                }
+            }
+            habRow.addView(hb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(d(2), 0, d(2), d(8)) })
+        }
+        card.addView(habRow)
+
+        // 1-Tap Quick Copy Vault (UPI ID / Email / Frequent Reply)
+        val vaultRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val vaultInput = EditText(this).apply {
+            hint = "Quick Copy Vault (UPI / Email / Text)"
+            setText(PetConfig.getQuickSnippet(this@PetOverlayService))
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")); textSize = 11f
+            setSingleLine(true); setPadding(d(8), d(6), d(8), d(6))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(8).toFloat() }
+        }
+        val copyBtn = TextView(this).apply {
+            text = "📋 Copy"; textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(d(9), d(7), d(9), d(7))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#7C3AED")); cornerRadius = d(8).toFloat() }
+            setOnClickListener {
+                val txt = vaultInput.text.toString().trim()
+                PetConfig.setQuickSnippet(this@PetOverlayService, txt)
+                if (txt.isNotEmpty()) {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("PetBar Snippet", txt))
+                    Toast.makeText(this@PetOverlayService, "Copied to clipboard!", Toast.LENGTH_SHORT).show()
+                    triggerReaction("Copied! 📋", 2000L)
+                    dismissQuickMenu()
+                }
+            }
+        }
+        vaultRow.addView(vaultInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(5) })
+        vaultRow.addView(copyBtn)
+        card.addView(vaultRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = d(8) })
+
         card.addView(TextView(this).apply {
             text = "Close ✕"; textSize = 11.5f; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8"))
             setOnClickListener { dismissQuickMenu() }
@@ -828,12 +891,14 @@ class PetOverlayService : Service() {
             val savedX = PetConfig.getBarPosX(this)
             val savedY = PetConfig.getBarPosY(this)
             val initX = if (savedX >= 0) savedX.coerceIn(0, (screenW - bw).coerceAtLeast(0)) else (screenW - bw - (96 * dp).toInt()).coerceAtLeast(0)
-            val initY = if (savedY >= 0) savedY.coerceIn(0, (screenH - bh).coerceAtLeast(0)) else (6 * dp).toInt()
+            val sbRes = resources.getIdentifier("status_bar_height", "dimen", "android")
+            val sbH = if (sbRes > 0) resources.getDimensionPixelSize(sbRes) else (28 * dp).toInt()
+            val initY = if (savedY >= 0) savedY.coerceIn(0, (screenH - bh).coerceAtLeast(0)) else (sbH + (10 * dp).toInt())
 
             val blp = WindowManager.LayoutParams(
                 bw, bh,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
@@ -956,7 +1021,7 @@ class PetOverlayService : Service() {
             val s = PetConfig.getBarScalePct(context) / 100f
             val troll = PetConfig.getTrollMode(context)
             val shownLevel = if (troll > 0) troll else batteryLevel
-            val override = PetConfig.getMoodOverride(context)
+            val override = PetConfig.getActiveMoodOverride(context)
             val mood = if (troll == 1) "PANIC" else if (troll == 999) "CHARGING" else PetCanvasRenderer.moodFor(batteryLevel, isCharging, override)
             val theme = PetConfig.getPillTheme(context)
 
@@ -981,7 +1046,8 @@ class PetOverlayService : Service() {
                 borderPaint.strokeWidth = 1.3f * dp
                 borderPaint.color = when {
                     mood == "CHARGING" -> Color.parseColor("#CC00FFA3")
-                    mood == "PANIC" || mood == "CRITICAL" -> Color.parseColor("#CCFF5252")
+                    mood == "PANIC" || mood == "LOW" -> Color.parseColor("#CCFF5252")
+                    mood == "TIRED" -> Color.parseColor("#CCFBBF24")
                     theme == "GOLD" -> Color.parseColor("#BBFACC15")
                     theme == "PINK" -> Color.parseColor("#BBF472B6")
                     theme == "FROST" -> Color.parseColor("#8894A3B8")
@@ -1000,7 +1066,9 @@ class PetOverlayService : Service() {
 
             txtPaint.textSize = 12.2f * dp * s
             txtPaint.color = when {
-                mood == "PANIC" || mood == "CRITICAL" -> Color.parseColor("#EF4444")
+                mood == "PANIC" || mood == "LOW" -> Color.parseColor("#EF4444")
+                mood == "TIRED" && theme != "FROST" && theme != "PINK" -> Color.parseColor("#FBBF24")
+                mood == "TIRED" -> Color.parseColor("#D97706")
                 mood == "CHARGING" && theme != "FROST" && theme != "PINK" -> Color.parseColor("#00FFA3")
                 mood == "CHARGING" -> Color.parseColor("#059669")
                 else -> defaultTxtColor
@@ -1184,7 +1252,7 @@ class PetOverlayService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             val now = System.currentTimeMillis()
-            val override = PetConfig.getMoodOverride(context)
+            val override = PetConfig.getActiveMoodOverride(context)
             val mood = PetCanvasRenderer.moodFor(batteryLevel, isCharging, override)
             val loveProg = if (now < loveUntil) (loveUntil - now) / 2200f else 0f
 
@@ -1257,7 +1325,7 @@ class PetOverlayService : Service() {
                         val screenW = resources.displayMetrics.widthPixels
                         val screenH = resources.displayMetrics.heightPixels
                         lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
-                        lp.y = (startY + dy).coerceIn(40, (screenH - lp.height - 20).coerceAtLeast(40))
+                        lp.y = (startY + dy).coerceIn(0, (screenH - lp.height).coerceAtLeast(0))
                         runCatching { wm.updateViewLayout(this, lp) }
                         dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
                     }

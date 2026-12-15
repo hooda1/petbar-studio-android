@@ -40,7 +40,8 @@ object PetCanvasRenderer {
             charging -> "CHARGING"
             level >= 80 -> "FULL"
             level >= 40 -> "HAPPY"
-            level >= 15 -> "TIRED"
+            level >= 20 -> "TIRED"
+            level >= 11 -> "LOW"
             else -> "PANIC"
         }
     }
@@ -266,6 +267,19 @@ object PetCanvasRenderer {
                 fillPaint.color = Color.parseColor("#FF9EAA")
                 canvas.drawOval(RectF(-r * 0.11f, r * 0.14f, r * 0.11f, r * 0.36f), fillPaint)
                 canvas.drawOval(RectF(-r * 0.11f, r * 0.14f, r * 0.11f, r * 0.36f), strokePaint)
+            }
+            mood == "LOW" -> {
+                fillPaint.color = eyeDark
+                for (ex in listOf(-eyeOff, eyeOff)) {
+                    canvas.drawCircle(ex, eyeY, eyeR * 1.05f, fillPaint)
+                    fillPaint.color = Color.WHITE
+                    canvas.drawCircle(ex - eyeR * 0.25f, eyeY - eyeR * 0.25f, eyeR * 0.32f, fillPaint)
+                    fillPaint.color = eyeDark
+                }
+                // Worried frown
+                canvas.drawArc(RectF(-r * 0.16f, r * 0.16f, r * 0.16f, r * 0.36f), 200f, 140f, false, strokePaint)
+                fillPaint.color = Color.parseColor("#38BDF8")
+                canvas.drawCircle(r * 0.76f, -r * 0.28f, r * 0.13f, fillPaint)
             }
             else -> {
                 val prevColor = strokePaint.color

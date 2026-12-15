@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class PetStyle(
     val id: String,
@@ -296,5 +299,37 @@ object PetConfig {
         if (interests.contains("Coding & AI")) pool.add(ProactiveSuggestion("Ship win! 25m focus? 💻", "focus 25m"))
         if (interests.contains("Mindfulness")) pool.add(ProactiveSuggestion("Breathe break in 15m? 🌿", "deep breath in 15m"))
         return pool.random()
+    }
+
+    fun getMoodOverrideUntil(ctx: Context): Long = sp(ctx).getLong("mood_override_until", 0L)
+    fun setMoodOverrideTimed(ctx: Context, mood: String, durationMs: Long = 10_000L) {
+        val until = if (mood.isEmpty()) 0L else System.currentTimeMillis() + durationMs
+        sp(ctx).edit().putString("mood_override", mood).putLong("mood_override_until", until).apply()
+    }
+    fun getActiveMoodOverride(ctx: Context): String {
+        val m = getMoodOverride(ctx)
+        if (m.isEmpty()) return ""
+        val until = getMoodOverrideUntil(ctx)
+        if (until > 0L && System.currentTimeMillis() > until) {
+            setMoodOverride(ctx, "")
+            return ""
+        }
+        return m
+    }
+
+    // Quick Copy Snippet (1-Tap Clipboard Vault)
+    fun getQuickSnippet(ctx: Context): String = sp(ctx).getString("quick_snippet", "") ?: ""
+    fun setQuickSnippet(ctx: Context, v: String) { sp(ctx).edit().putString("quick_snippet", v).apply() }
+
+    // Daily Habits (auto-resets each calendar day)
+    val DAILY_HABITS = listOf("water" to "💧 Water", "move" to "🚶 Move", "focus" to "📚 Focus", "breathe" to "🌿 Breathe")
+    private fun todayKey(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    fun isHabitDone(ctx: Context, id: String): Boolean = sp(ctx).getBoolean("habit_${todayKey()}_$id", false)
+    fun toggleHabit(ctx: Context, id: String): Boolean {
+        val key = "habit_${todayKey()}_$id"
+        val nv = !sp(ctx).getBoolean(key, false)
+        sp(ctx).edit().putBoolean(key, nv).apply()
+        if (nv) addXp(ctx, 15)
+        return nv
     }
 }

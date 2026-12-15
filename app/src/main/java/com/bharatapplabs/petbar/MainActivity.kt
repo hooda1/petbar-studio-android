@@ -119,12 +119,12 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Live Mood Tester
-        root.addView(sectionHeader("Test Live Pet Expressions:"))
+        root.addView(sectionHeader("Test Live Pet Expressions (10s Preview):"))
         val moodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((code, label) in listOf("" to "Auto", "CHARGING" to "⚡Charge", "HAPPY" to "😊Happy", "TIRED" to "😴Tired", "PANIC" to "🪫1%")) {
             val b = Button(this).apply {
                 text = label; textSize = 11f; isAllCaps = false; setPadding(dp(4), dp(6), dp(4), dp(6))
-                setOnClickListener { PetConfig.setMoodOverride(this@MainActivity, code); highlightMoodButtons(); refreshOverlay() }
+                setOnClickListener { PetConfig.setMoodOverrideTimed(this@MainActivity, code, 10_000L); highlightMoodButtons(); refreshOverlay(); if (code.isNotEmpty()) Toast.makeText(this@MainActivity, "10s live preview (auto-returns to real battery)", Toast.LENGTH_SHORT).show() }
             }
             moodBtns[code] = b
             moodRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), dp(12)) })
@@ -218,6 +218,18 @@ class MainActivity : AppCompatActivity() {
         addSlider(sliderCard, "Floating Pet Size (or pinch 2 fingers)", 48, 160, PetConfig.getPetSizeDp(this), "dp") { PetConfig.setPetSizeDp(this, it); refreshOverlay() }
         addSlider(sliderCard, "Battery Pill Size (or pinch 2 fingers)", 70, 160, PetConfig.getBarScalePct(this), "%") { PetConfig.setBarScalePct(this, it); refreshOverlay() }
         addSlider(sliderCard, "Overlay Opacity (Transparency)", 40, 100, PetConfig.getOverlayAlphaPct(this), "%") { PetConfig.setOverlayAlphaPct(this, it); refreshOverlay() }
+        sliderCard.addView(Button(this).apply {
+            text = "Reset Battery Pill to Safe Position"
+            textSize = 11.5f; isAllCaps = false; setTextColor(Color.parseColor("#0F172A"))
+            background = cardBg("#E2E8F0", "#CBD5E1", 10, 1)
+            setOnClickListener {
+                PetConfig.setBarPosX(this@MainActivity, -1)
+                PetConfig.setBarPosY(this@MainActivity, -1)
+                PetConfig.setPillLocked(this@MainActivity, false)
+                refreshOverlay()
+                Toast.makeText(this@MainActivity, "Battery pill centered below status bar!", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         root.addView(sliderCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Multi-Pet Party Mode

@@ -59,8 +59,9 @@ object UpdateChecker {
                     outFile.outputStream().use { output -> input.copyTo(output) }
                 }
                 val uri: Uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", outFile)
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
+                @Suppress("DEPRECATION")
+                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                    data = uri
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
                 }
                 activity.runOnUiThread { activity.startActivity(intent) }

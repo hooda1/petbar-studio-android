@@ -15,6 +15,15 @@ android {
         versionName = "1.1.0"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("petbar-debug.p12")
+            storePassword = "petbar123"
+            keyAlias = "petbar"
+            keyPassword = "petbar123"
+        }
+    }
+
     buildFeatures {
         buildConfig = true
     }

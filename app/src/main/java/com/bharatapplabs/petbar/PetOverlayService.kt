@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -26,6 +27,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -52,6 +54,7 @@ class PetOverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private var barView: StatusBarOverlayView? = null
+    private var barParams: WindowManager.LayoutParams? = null
     private var quickMenuView: View? = null
     private var dismissZoneView: DismissZoneView? = null
     private val petViews = mutableListOf<FloatingPetView>()
@@ -62,6 +65,7 @@ class PetOverlayService : Service() {
     private var alarmFiredForCycle = false
     private var overheatWarnedAt = 0L
     private var nextCompanionPopAt = 0L
+    private var hiddenForLandscape = false
 
     private var animPhase = 0f
     private var globalSpeech: String? = null
@@ -140,7 +144,6 @@ class PetOverlayService : Service() {
             animPhase += 0.20f
             val now = System.currentTimeMillis()
 
-            // Pomodoro completion check
             val pomoEnd = PetConfig.getPomodoroEnd(this@PetOverlayService)
             if (pomoEnd > 0L && now >= pomoEnd) {
                 PetConfig.setPomodoroEnd(this@PetOverlayService, 0L)
@@ -149,9 +152,8 @@ class PetOverlayService : Service() {
                 playChime()
             }
 
-            // Age & Interest-adaptive Companion Check-In Pop-up
             val freq = PetConfig.getCompanionFreq(this@PetOverlayService)
-            if (!isPaused && freq > 0 && petViews.isNotEmpty() && now > nextCompanionPopAt && now > globalSpeechUntil) {
+            if (!isPaused && !hiddenForLandscape && freq > 0 && petViews.isNotEmpty() && now > nextCompanionPopAt && now > globalSpeechUntil) {
                 val intervalMs = if (freq == 2) 38_000L else 120_000L
                 if (nextCompanionPopAt == 0L) {
                     nextCompanionPopAt = now + 20_000L
@@ -162,7 +164,7 @@ class PetOverlayService : Service() {
                 }
             }
 
-            if (!isPaused) {
+            if (!isPaused && !hiddenForLandscape) {
                 barView?.invalidate()
                 petViews.forEach {
                     it.stepPhysics()
@@ -186,8 +188,25 @@ class PetOverlayService : Service() {
             addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
         registerReceiver(batteryReceiver, filter)
-        attachOverlays()
+        checkLandscapeHide(resources.configuration)
+        if (!hiddenForLandscape) attachOverlays()
         handler.post(ticker)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val wasHidden = hiddenForLandscape
+        checkLandscapeHide(newConfig)
+        if (hiddenForLandscape && !wasHidden) {
+            dismissQuickMenu()
+            detachOverlays()
+        } else if (!hiddenForLandscape && wasHidden && !isPaused) {
+            attachOverlays()
+        }
+    }
+
+    private fun checkLandscapeHide(cfg: Configuration) {
+        hiddenForLandscape = PetConfig.isAutoHideLandscape(this) && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -195,20 +214,21 @@ class PetOverlayService : Service() {
             ACTION_REFRESH -> {
                 dismissQuickMenu()
                 detachOverlays()
-                if (!isPaused) attachOverlays()
+                checkLandscapeHide(resources.configuration)
+                if (!isPaused && !hiddenForLandscape) attachOverlays()
                 startForegroundCompat()
             }
             ACTION_TOGGLE_PAUSE -> {
                 dismissQuickMenu()
                 isPaused = !isPaused
-                if (isPaused) detachOverlays() else attachOverlays()
+                if (isPaused) detachOverlays() else if (!hiddenForLandscape) attachOverlays()
                 startForegroundCompat()
             }
             ACTION_TOGGLE_GHOST -> {
                 PetConfig.setGhostMode(this, !PetConfig.isGhostMode(this))
                 dismissQuickMenu()
                 detachOverlays()
-                if (!isPaused) attachOverlays()
+                if (!isPaused && !hiddenForLandscape) attachOverlays()
                 startForegroundCompat()
             }
         }
@@ -236,7 +256,7 @@ class PetOverlayService : Service() {
         val ghostLabel = if (PetConfig.isGhostMode(this)) "Ghost: ON" else "Ghost: OFF"
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(if (isPaused) "PetBar Studio (Hidden)" else "PetBar Studio is live")
-            .setContentText("Drag pet to ✕ to hide pet • Hold pet for Quick Menu")
+            .setContentText("Pinch 2 fingers to resize • Hold pet or pill for Menu")
             .setSmallIcon(R.drawable.ic_petbar_notif)
             .setContentIntent(openPi)
             .addAction(0, hideLabel, togglePi)
@@ -246,7 +266,6 @@ class PetOverlayService : Service() {
         startForeground(101, notif)
     }
 
-    // Bottom-center Drag-to-Dismiss X Circle (Closes ONLY Floating Pet!)
     private fun showDismissZone() {
         if (dismissZoneView != null) return
         val dp = resources.displayMetrics.density
@@ -273,18 +292,144 @@ class PetOverlayService : Service() {
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
         val dp = resources.displayMetrics.density
-        val cx = screenW / 2f
-        val cy = screenH - 84 * dp
-        return hypot((rawX - cx).toDouble(), (rawY - cy).toDouble()) < (76 * dp)
+        return hypot((rawX - screenW / 2f).toDouble(), (rawY - (screenH - 84 * dp)).toDouble()) < (76 * dp)
     }
 
     private fun closeFloatingPetsOnly() {
-        dismissQuickMenu()
-        hideDismissZone()
+        dismissQuickMenu(); hideDismissZone()
         PetConfig.setShowFloatingPet(this, false)
         petViews.forEach { runCatching { wm.removeView(it) } }
         petViews.clear()
-        Toast.makeText(this, "Floating pet closed (Status bar pet stays active!)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Floating pet closed (Battery pill stays active!)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeBatteryPillOnly() {
+        dismissQuickMenu(); hideDismissZone()
+        PetConfig.setShowBatteryPill(this, false)
+        barView?.let { runCatching { wm.removeView(it) } }
+        barView = null
+        barParams = null
+        Toast.makeText(this, "Battery pill closed (Floating pet stays active!)", Toast.LENGTH_SHORT).show()
+    }
+
+    // Long-Press Quick Menu for the Floating Battery Pill!
+    private fun showPillQuickMenu(anchorX: Int, anchorY: Int) {
+        dismissQuickMenu()
+        val dp = resources.displayMetrics.density
+        fun d(v: Int) = (v * dp).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(12), d(10), d(12), d(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5121826"))
+                cornerRadius = d(20).toFloat()
+                setStroke(d(1), Color.parseColor("#BB00FFA3"))
+            }
+        }
+
+        val header = TextView(this).apply {
+            text = "Battery Pill Controls (Pinch 2 fingers to resize!)"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00FFA3"))
+            setPadding(d(4), 0, d(4), d(8))
+        }
+        card.addView(header)
+
+        fun chip(label: String, bgHex: String = "#232B3E", onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(d(9), d(8), d(9), d(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex))
+                cornerRadius = d(11).toFloat()
+            }
+            setOnClickListener { onClick() }
+        }
+
+        fun addRow(items: List<TextView>) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEach { v ->
+                row.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(d(3), 0, d(3), d(6))
+                })
+            }
+            card.addView(row)
+        }
+
+        addRow(listOf(
+            chip("− Small") {
+                PetConfig.setBarScalePct(this, PetConfig.getBarScalePct(this) - 12)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("+ Big") {
+                PetConfig.setBarScalePct(this, PetConfig.getBarScalePct(this) + 12)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("🎨 Theme") {
+                val next = PetConfig.cycleNextPillTheme(this)
+                Toast.makeText(this, "Pill Theme: ${next.second}", Toast.LENGTH_SHORT).show()
+                dismissQuickMenu(); forceRedraw()
+            },
+            chip("🐾 Pet") {
+                PetConfig.cycleNextPet(this)
+                dismissQuickMenu(); forceRedraw()
+            }
+        ))
+
+        val lockLabel = if (PetConfig.isPillLocked(this)) "🔓 Unlock Pos" else "🔒 Lock Pos"
+        val tempLabel = if (PetConfig.isPillShowTemp(this)) "🌡️ Hide °C" else "🌡️ Show °C"
+        addRow(listOf(
+            chip(lockLabel, "#0F766E") {
+                val nv = !PetConfig.isPillLocked(this)
+                PetConfig.setPillLocked(this, nv)
+                Toast.makeText(this, if (nv) "Pill position locked" else "Pill unlocked — drag anywhere!", Toast.LENGTH_SHORT).show()
+                dismissQuickMenu()
+            },
+            chip(tempLabel) {
+                PetConfig.setPillShowTemp(this, !PetConfig.isPillShowTemp(this))
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("✨ Assist", "#1E40AF") {
+                dismissQuickMenu()
+                showCompanionSheet(anchorX, anchorY)
+            }
+        ))
+
+        addRow(listOf(
+            chip("✕ Close Pill Only", "#7C2D12") { closeBatteryPillOnly() },
+            chip("⏹ Close All", "#881337") { dismissQuickMenu(); stopSelf() },
+            chip("⚙️ App", "#1D4ED8") {
+                dismissQuickMenu()
+                startActivity(Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+            }
+        ))
+
+        card.addView(TextView(this).apply {
+            text = "Close Menu ✕"; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8")); setPadding(0, d(2), 0, 0)
+            setOnClickListener { dismissQuickMenu() }
+        })
+
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val mlp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = anchorX.coerceIn(d(10), (screenW - d(320)).coerceAtLeast(d(10)))
+            y = (anchorY + d(46)).coerceIn(d(48), (screenH - d(250)).coerceAtLeast(d(48)))
+        }
+        card.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) { dismissQuickMenu(); true } else false
+        }
+        quickMenuView = card
+        wm.addView(card, mlp)
     }
 
     private fun showQuickMenu(anchorX: Int, anchorY: Int) {
@@ -304,23 +449,17 @@ class PetOverlayService : Service() {
 
         val header = TextView(this).apply {
             text = "Pet Quick Controls  •  Lv.${PetConfig.getLevel(this@PetOverlayService)}  •  $batteryLevel%"
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#00FFA3"))
-            setPadding(d(4), 0, d(4), d(8))
+            textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00FFA3")); setPadding(d(4), 0, d(4), d(8))
         }
         card.addView(header)
 
         fun chip(label: String, bgHex: String = "#232B3E", onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            text = label; textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(d(9), d(8), d(9), d(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor(bgHex))
-                cornerRadius = d(11).toFloat()
+                setColor(Color.parseColor(bgHex)); cornerRadius = d(11).toFloat()
             }
             setOnClickListener { onClick() }
         }
@@ -335,7 +474,6 @@ class PetOverlayService : Service() {
             card.addView(row)
         }
 
-        // Row 1: Size -, Size +, Swap Pet, Trick
         addRow(listOf(
             chip("− Small") {
                 PetConfig.setPetSizeDp(this, PetConfig.getPetSizeDp(this) - 16)
@@ -351,23 +489,15 @@ class PetOverlayService : Service() {
                 dismissQuickMenu(); detachOverlays(); attachOverlays()
             },
             chip("😜 Trick") {
-                dismissQuickMenu()
-                petViews.forEach { it.triggerRandomAntic(forceSpin = true) }
+                dismissQuickMenu(); petViews.forEach { it.triggerRandomAntic(forceSpin = true) }
             }
         ))
 
-        // Row 2: Companion Assist, Walk, Ghost Mode, Party Count
         val walkLabel = if (PetConfig.isAutoWalk(this)) "⏸ Stay" else "🚶 Walk"
         val nextCount = (PetConfig.getPetCount(this) % 4) + 1
         addRow(listOf(
-            chip("✨ Assist", "#0F766E") {
-                dismissQuickMenu()
-                showCompanionSheet(anchorX, anchorY)
-            },
-            chip(walkLabel) {
-                PetConfig.setAutoWalk(this, !PetConfig.isAutoWalk(this))
-                dismissQuickMenu()
-            },
+            chip("✨ Assist", "#0F766E") { dismissQuickMenu(); showCompanionSheet(anchorX, anchorY) },
+            chip(walkLabel) { PetConfig.setAutoWalk(this, !PetConfig.isAutoWalk(this)); dismissQuickMenu() },
             chip("👻 Ghost") {
                 PetConfig.setGhostMode(this, true)
                 dismissQuickMenu(); detachOverlays(); attachOverlays(); startForegroundCompat()
@@ -379,28 +509,20 @@ class PetOverlayService : Service() {
             }
         ))
 
-        // Row 3: Close Pet Only, Close All, Open Full App
         addRow(listOf(
             chip("✕ Close Pet Only", "#7C2D12") { closeFloatingPetsOnly() },
-            chip("⏹ Close All", "#881337") {
-                dismissQuickMenu()
-                stopSelf()
-            },
+            chip("⏹ Close All", "#881337") { dismissQuickMenu(); stopSelf() },
             chip("⚙️ App", "#1D4ED8") {
                 dismissQuickMenu()
                 startActivity(Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
             }
         ))
 
-        val closeBtn = TextView(this).apply {
-            text = "Close Menu ✕"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, d(2), 0, 0)
+        card.addView(TextView(this).apply {
+            text = "Close Menu ✕"; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8")); setPadding(0, d(2), 0, 0)
             setOnClickListener { dismissQuickMenu() }
-        }
-        card.addView(closeBtn)
+        })
 
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
@@ -422,7 +544,6 @@ class PetOverlayService : Service() {
         wm.addView(card, mlp)
     }
 
-    // Floating Agentic Companion Mini-Sheet (Reminders, Timers, Calendar, Pomodoro, Quick Note!)
     private fun showCompanionSheet(anchorX: Int, anchorY: Int) {
         dismissQuickMenu()
         val dp = resources.displayMetrics.density
@@ -438,40 +559,29 @@ class PetOverlayService : Service() {
             }
         }
 
-        val title = TextView(this).apply {
-            text = "✨ Pet Companion Assistant"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+        card.addView(TextView(this).apply {
+            text = "✨ Pet Companion Assistant"; textSize = 14f
+            setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#38BDF8"))
             setPadding(0, 0, 0, d(8))
-        }
-        card.addView(title)
+        })
 
         fun actionBtn(label: String, bgHex: String, onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(d(12), d(9), d(12), d(9))
+            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); setPadding(d(12), d(9), d(12), d(9))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor(bgHex))
-                cornerRadius = d(12).toFloat()
+                setColor(Color.parseColor(bgHex)); cornerRadius = d(12).toFloat()
             }
             setOnClickListener { onClick() }
         }
 
-        val btnLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = d(7)
-        }
+        val btnLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = d(7) }
 
         val pomoActive = PetConfig.getPomodoroEnd(this) > System.currentTimeMillis()
         card.addView(actionBtn(if (pomoActive) "⏹ Stop Focus Pomodoro" else "🍅 Start 25-Min Focus Pomodoro", "#0F766E") {
             if (pomoActive) {
-                PetConfig.setPomodoroEnd(this, 0L)
-                triggerReaction("Focus paused!", 2200L)
+                PetConfig.setPomodoroEnd(this, 0L); triggerReaction("Focus paused!", 2200L)
             } else {
-                PetConfig.setPomodoroEnd(this, System.currentTimeMillis() + 25 * 60_000L)
-                triggerReaction("25m Focus ON! 🍅", 3000L)
+                PetConfig.setPomodoroEnd(this, System.currentTimeMillis() + 25 * 60_000L); triggerReaction("25m Focus ON! 🍅", 3000L)
             }
             dismissQuickMenu()
         }, btnLp)
@@ -499,18 +609,11 @@ class PetOverlayService : Service() {
             }.onFailure { Toast.makeText(this, "No Calendar app found", Toast.LENGTH_SHORT).show() }
         }, btnLp)
 
-        val curNote = PetConfig.getQuickNote(this)
         val noteInput = EditText(this).apply {
-            hint = "Quick sticky note..."
-            setText(curNote)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12.5f
+            hint = "Quick sticky note..."; setText(PetConfig.getQuickNote(this@PetOverlayService))
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")); textSize = 12.5f
             setPadding(d(10), d(8), d(10), d(8))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E293B"))
-                cornerRadius = d(10).toFloat()
-            }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(10).toFloat() }
         }
         card.addView(noteInput, btnLp)
 
@@ -521,25 +624,17 @@ class PetOverlayService : Service() {
             dismissQuickMenu()
         }, btnLp)
 
-        val closeTv = TextView(this).apply {
-            text = "Close ✕"
-            textSize = 11.5f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#94A3B8"))
+        card.addView(TextView(this).apply {
+            text = "Close ✕"; textSize = 11.5f; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8"))
             setOnClickListener { dismissQuickMenu() }
-        }
-        card.addView(closeTv)
+        })
 
-        val screenW = resources.displayMetrics.widthPixels
         val mlp = WindowManager.LayoutParams(
-            d(275),
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            d(275), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-        }
+        ).apply { gravity = Gravity.CENTER }
         card.setOnTouchListener { _, ev ->
             if (ev.action == MotionEvent.ACTION_OUTSIDE) { dismissQuickMenu(); true } else false
         }
@@ -552,23 +647,42 @@ class PetOverlayService : Service() {
         quickMenuView = null
     }
 
+    private fun calcBarDims(): Pair<Int, Int> {
+        val dp = resources.displayMetrics.density
+        val s = PetConfig.getBarScalePct(this) / 100f
+        var baseW = if (PetConfig.isShowSignalPet(this)) 152f else 112f
+        if (PetConfig.isPillShowTemp(this)) baseW += 48f
+        return (baseW * dp * s).toInt() to (38 * dp * s).toInt()
+    }
+
     private fun attachOverlays() {
         val dp = resources.displayMetrics.density
-        val scale = PetConfig.getBarScalePct(this) / 100f
-        val barH = (36 * dp * scale).toInt()
-        val barLp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            barH,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = (PetConfig.getBarOffsetX(this@PetOverlayService) * dp).toInt()
-            y = (PetConfig.getBarOffsetY(this@PetOverlayService) * dp).toInt()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val alphaVal = PetConfig.getOverlayAlphaPct(this) / 100f
+
+        if (PetConfig.isShowBatteryPill(this)) {
+            val (bw, bh) = calcBarDims()
+            val savedX = PetConfig.getBarPosX(this)
+            val savedY = PetConfig.getBarPosY(this)
+            val initX = if (savedX >= 0) savedX.coerceIn(0, (screenW - bw).coerceAtLeast(0)) else (screenW - bw - (96 * dp).toInt()).coerceAtLeast(0)
+            val initY = if (savedY >= 0) savedY.coerceIn(0, (screenH - bh).coerceAtLeast(0)) else (6 * dp).toInt()
+
+            val blp = WindowManager.LayoutParams(
+                bw, bh,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = initX
+                y = initY
+                alpha = alphaVal
+            }
+            barParams = blp
+            barView = StatusBarOverlayView(this, blp)
+            wm.addView(barView, blp)
         }
-        barView = StatusBarOverlayView(this)
-        wm.addView(barView, barLp)
 
         if (PetConfig.isShowFloatingPet(this)) {
             val count = PetConfig.getPetCount(this)
@@ -576,8 +690,6 @@ class PetOverlayService : Service() {
             val mainIdx = PetConfig.PETS.indexOfFirst { it.id == mainId }.coerceAtLeast(0)
             val sizeDp = PetConfig.getPetSizeDp(this)
             val pSize = ((sizeDp + 44) * dp).toInt()
-            val screenW = resources.displayMetrics.widthPixels
-            val screenH = resources.displayMetrics.heightPixels
             val ghost = PetConfig.isGhostMode(this)
             val flags = if (ghost) {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -596,6 +708,7 @@ class PetOverlayService : Service() {
                     gravity = Gravity.TOP or Gravity.START
                     x = ((24 + i * 74) * dp).toInt().coerceIn(0, (screenW - pSize).coerceAtLeast(0))
                     y = ((240 + i * 95) * dp).toInt().coerceIn(80, (screenH - pSize - 100).coerceAtLeast(80))
+                    alpha = alphaVal
                 }
                 val pv = FloatingPetView(this, petStyle, lp, i * 1.7f)
                 petViews.add(pv)
@@ -608,6 +721,7 @@ class PetOverlayService : Service() {
         hideDismissZone()
         barView?.let { runCatching { wm.removeView(it) } }
         barView = null
+        barParams = null
         petViews.forEach { runCatching { wm.removeView(it) } }
         petViews.clear()
     }
@@ -626,15 +740,11 @@ class PetOverlayService : Service() {
 
     inner class DismissZoneView(ctx: Context) : View(ctx) {
         var hovered = false
-            set(value) {
-                if (field != value) { field = value; invalidate() }
-            }
+            set(value) { if (field != value) { field = value; invalidate() } }
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
+            color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.CENTER
         }
         override fun onDraw(canvas: Canvas) {
             val dp = resources.displayMetrics.density
@@ -649,17 +759,52 @@ class PetOverlayService : Service() {
         }
     }
 
-    inner class StatusBarOverlayView(ctx: Context) : View(ctx) {
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E4161A26") }
+    // Floating, Draggable, Two-Finger Pinch-Resizable, Long-Press Battery Pill!
+    inner class StatusBarOverlayView(ctx: Context, private val lp: WindowManager.LayoutParams) : View(ctx) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; isFakeBoldText = true }
+        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
 
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val dp = resources.displayMetrics.density
-            val s = PetConfig.getBarScalePct(context) / 100f
-            val w = if (PetConfig.isShowSignalPet(context)) (152 * dp * s).toInt() else (112 * dp * s).toInt()
-            setMeasuredDimension(w, (36 * dp * s).toInt())
+        private var startX = 0
+        private var startY = 0
+        private var touchX = 0f
+        private var touchY = 0f
+        private var dragging = false
+        private var moved = false
+        private var scaling = false
+        private var longPressFired = false
+        private var scaleFloat = PetConfig.getBarScalePct(ctx).toFloat()
+
+        private val longPressRunnable = Runnable {
+            if (dragging && !moved && !scaling) {
+                longPressFired = true
+                hideDismissZone()
+                showPillQuickMenu(lp.x, lp.y)
+            }
         }
+
+        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                scaling = true
+                handler.removeCallbacks(longPressRunnable)
+                hideDismissZone()
+                scaleFloat = PetConfig.getBarScalePct(context).toFloat()
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                scaleFloat = (scaleFloat * detector.scaleFactor).coerceIn(70f, 160f)
+                PetConfig.setBarScalePct(context, scaleFloat.toInt())
+                val (nw, nh) = calcBarDims()
+                lp.width = nw
+                lp.height = nh
+                runCatching { wm.updateViewLayout(this@StatusBarOverlayView, lp) }
+                invalidate()
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                Toast.makeText(context, "Battery Pill Size: ${PetConfig.getBarScalePct(context)}%", Toast.LENGTH_SHORT).show()
+            }
+        })
 
         override fun onDraw(canvas: Canvas) {
             val dp = resources.displayMetrics.density
@@ -668,16 +813,31 @@ class PetOverlayService : Service() {
             val shownLevel = if (troll > 0) troll else batteryLevel
             val override = PetConfig.getMoodOverride(context)
             val mood = if (troll == 1) "PANIC" else if (troll == 999) "CHARGING" else PetCanvasRenderer.moodFor(batteryLevel, isCharging, override)
+            val theme = PetConfig.getPillTheme(context)
 
-            val rect = RectF(1f, 1f, width - 1f, height - 1f)
-            canvas.drawRoundRect(rect, height / 2f, height / 2f, bgPaint)
-            borderPaint.strokeWidth = 1.2f * dp
-            borderPaint.color = when (mood) {
-                "CHARGING" -> Color.parseColor("#AA00FFA3")
-                "PANIC", "CRITICAL" -> Color.parseColor("#AAFF5252")
-                else -> Color.parseColor("#38FFFFFF")
+            val (bgHex, defaultTxtColor) = when (theme) {
+                "FROST" -> "#D8F1F5F9" to Color.parseColor("#0F172A")
+                "PINK" -> "#E8FCE7F3" to Color.parseColor("#831843")
+                "GOLD" -> "#EC1C1917" to Color.parseColor("#FDE047")
+                "CLEAR" -> "#00000000" to Color.WHITE
+                "AMOLED" -> "#F5000000" to Color.WHITE
+                else -> "#E6161A26" to Color.WHITE
             }
-            canvas.drawRoundRect(rect, height / 2f, height / 2f, borderPaint)
+            bgPaint.color = Color.parseColor(bgHex)
+            val rect = RectF(1f, 1f, width - 1f, height - 1f)
+            if (theme != "CLEAR") {
+                canvas.drawRoundRect(rect, height / 2f, height / 2f, bgPaint)
+                borderPaint.strokeWidth = 1.3f * dp
+                borderPaint.color = when {
+                    mood == "CHARGING" -> Color.parseColor("#CC00FFA3")
+                    mood == "PANIC" || mood == "CRITICAL" -> Color.parseColor("#CCFF5252")
+                    theme == "GOLD" -> Color.parseColor("#BBFACC15")
+                    theme == "PINK" -> Color.parseColor("#BBF472B6")
+                    theme == "FROST" -> Color.parseColor("#8894A3B8")
+                    else -> Color.parseColor("#44FFFFFF")
+                }
+                canvas.drawRoundRect(rect, height / 2f, height / 2f, borderPaint)
+            }
 
             val mainPet = PetConfig.byId(PetConfig.getSelectedPet(context))
             var curX = 20 * dp * s
@@ -686,18 +846,82 @@ class PetOverlayService : Service() {
                 curX += 32 * dp * s
             }
             PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 28 * dp * s, mainPet, mood, animPhase, showFx = true)
-            txtPaint.textSize = 12.5f * dp * s
-            txtPaint.color = when (mood) {
-                "PANIC", "CRITICAL" -> Color.parseColor("#FF7675")
-                "CHARGING" -> Color.parseColor("#00FFA3")
-                "TIRED" -> Color.parseColor("#93C5FD")
-                else -> Color.WHITE
+
+            txtPaint.textSize = 12.2f * dp * s
+            txtPaint.color = when {
+                mood == "PANIC" || mood == "CRITICAL" -> Color.parseColor("#EF4444")
+                mood == "CHARGING" && theme != "FROST" && theme != "PINK" -> Color.parseColor("#00FFA3")
+                mood == "CHARGING" -> Color.parseColor("#059669")
+                else -> defaultTxtColor
             }
             val bolt = if (mood == "CHARGING") "⚡" else ""
-            canvas.drawText("$shownLevel%$bolt", curX + 18 * dp * s, height / 2f + 4.5f * dp * s, txtPaint)
+            val tempStr = if (PetConfig.isPillShowTemp(context)) " ${latestTempC.toInt()}°" else ""
+            canvas.drawText("$shownLevel%$bolt$tempStr", curX + 18 * dp * s, height / 2f + 4.5f * dp * s, txtPaint)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            if (event.pointerCount >= 2) {
+                scaling = true
+                handler.removeCallbacks(longPressRunnable)
+                hideDismissZone()
+                return true
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = true
+                    moved = false
+                    scaling = false
+                    longPressFired = false
+                    startX = lp.x; startY = lp.y
+                    touchX = event.rawX; touchY = event.rawY
+                    handler.removeCallbacks(longPressRunnable)
+                    handler.postDelayed(longPressRunnable, 450L)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (scaling) return true
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 10 || abs(dy) > 10) {
+                        handler.removeCallbacks(longPressRunnable)
+                        if (!PetConfig.isPillLocked(context)) {
+                            if (!moved) showDismissZone()
+                            moved = true
+                            val screenW = resources.displayMetrics.widthPixels
+                            val screenH = resources.displayMetrics.heightPixels
+                            lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
+                            lp.y = (startY + dy).coerceIn(0, (screenH - lp.height).coerceAtLeast(0))
+                            runCatching { wm.updateViewLayout(this, lp) }
+                            dismissZoneView?.hovered = isOverDismissZone(event.rawX, event.rawY)
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    handler.removeCallbacks(longPressRunnable)
+                    val dropClose = moved && !scaling && isOverDismissZone(event.rawX, event.rawY)
+                    hideDismissZone()
+                    if (dropClose) {
+                        closeBatteryPillOnly()
+                        return true
+                    }
+                    if (moved && !scaling) {
+                        PetConfig.setBarPosX(context, lp.x)
+                        PetConfig.setBarPosY(context, lp.y)
+                    } else if (!moved && !scaling && !longPressFired) {
+                        Toast.makeText(context, "$batteryLevel% • ${latestTempC}°C (Hold for Menu • Pinch to Resize)", Toast.LENGTH_SHORT).show()
+                    }
+                    scaling = false
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
         }
     }
 
+    // Floating Pet with Drag-to-X, Two-Finger Pinch-to-Resize, Long-Press Menu, Tap Hearts, Double-Tap Temp & Naughty Antics!
     inner class FloatingPetView(
         ctx: Context,
         private val petStyle: PetStyle,
@@ -710,6 +934,7 @@ class PetOverlayService : Service() {
         private var touchY = 0f
         private var dragging = false
         private var moved = false
+        private var scaling = false
         private var longPressFired = false
         private var lastTapTime = 0L
         private var vx = if (Random.nextBoolean()) 2.6f else -2.6f
@@ -717,21 +942,45 @@ class PetOverlayService : Service() {
         private var loveUntil = 0L
         private var localSpeech: String? = null
         private var localSpeechUntil = 0L
-
-        // Spontaneous Naughty / Cheerful Antics!
         private var activeAntic = ""
         private var anticUntil = 0L
         private var spinDeg = 0f
+        private var scaleDpFloat = PetConfig.getPetSizeDp(ctx).toFloat()
 
         private val loveQuotes = listOf("Purr! ♥", "Hehe! ♥", "Bestie!", "So cozy!", "+5 XP ♥")
 
         private val longPressRunnable = Runnable {
-            if (dragging && !moved) {
+            if (dragging && !moved && !scaling) {
                 longPressFired = true
                 hideDismissZone()
                 showQuickMenu(lp.x, lp.y)
             }
         }
+
+        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                scaling = true
+                handler.removeCallbacks(longPressRunnable)
+                hideDismissZone()
+                scaleDpFloat = PetConfig.getPetSizeDp(context).toFloat()
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                scaleDpFloat = (scaleDpFloat * detector.scaleFactor).coerceIn(48f, 160f)
+                val newDp = scaleDpFloat.toInt()
+                PetConfig.setPetSizeDp(context, newDp)
+                val dp = resources.displayMetrics.density
+                val pSize = ((newDp + 44) * dp).toInt()
+                lp.width = pSize
+                lp.height = pSize
+                runCatching { wm.updateViewLayout(this@FloatingPetView, lp) }
+                invalidate()
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                Toast.makeText(context, "Pet Size: ${PetConfig.getPetSizeDp(context)}dp", Toast.LENGTH_SHORT).show()
+            }
+        })
 
         fun triggerRandomAntic(forceSpin: Boolean = false) {
             val now = System.currentTimeMillis()
@@ -747,17 +996,12 @@ class PetOverlayService : Service() {
         fun stepPhysics() {
             val now = System.currentTimeMillis()
             if (now > anticUntil) activeAntic = ""
-            if (spinDeg > 0f) {
-                spinDeg = (spinDeg - 24f).coerceAtLeast(0f)
-            }
-            if (dragging) return
+            if (spinDeg > 0f) spinDeg = (spinDeg - 24f).coerceAtLeast(0f)
+            if (dragging || scaling) return
 
-            // Spontaneous naughty/cheerful antic every ~16 seconds
-            if (Random.nextInt(420) == 0 && now > anticUntil && now > loveUntil) {
-                triggerRandomAntic()
-            }
-
+            if (Random.nextInt(420) == 0 && now > anticUntil && now > loveUntil) triggerRandomAntic()
             if (!PetConfig.isAutoWalk(context)) return
+
             val screenW = resources.displayMetrics.widthPixels
             val screenH = resources.displayMetrics.heightPixels
             val maxX = (screenW - lp.width).coerceAtLeast(0)
@@ -777,8 +1021,7 @@ class PetOverlayService : Service() {
             if (Random.nextInt(170) == 0) vy = -12f
 
             if (nx != lp.x || ny != lp.y) {
-                lp.x = nx
-                lp.y = ny
+                lp.x = nx; lp.y = ny
                 runCatching { wm.updateViewLayout(this, lp) }
             }
         }
@@ -802,30 +1045,24 @@ class PetOverlayService : Service() {
                 else -> null
             }
             val dp = resources.displayMetrics.density
-            val petDrawSize = PetConfig.getPetSizeDp(context) * dp
             PetCanvasRenderer.drawMascot(
-                canvas,
-                width / 2f,
-                height * 0.60f,
-                petDrawSize,
-                petStyle,
-                mood,
-                animPhase + phaseOffset,
-                showFx = true,
-                loveProgress = loveProg,
-                speech = speech,
-                hat = PetConfig.getHat(context),
-                antic = activeAntic,
-                spinDeg = spinDeg
+                canvas, width / 2f, height * 0.60f, PetConfig.getPetSizeDp(context) * dp,
+                petStyle, mood, animPhase + phaseOffset, showFx = true, loveProgress = loveProg,
+                speech = speech, hat = PetConfig.getHat(context), antic = activeAntic, spinDeg = spinDeg
             )
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.action) {
+            scaleDetector.onTouchEvent(event)
+            if (event.pointerCount >= 2) {
+                scaling = true
+                handler.removeCallbacks(longPressRunnable)
+                hideDismissZone()
+                return true
+            }
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    dragging = true
-                    moved = false
-                    longPressFired = false
+                    dragging = true; moved = false; scaling = false; longPressFired = false
                     startX = lp.x; startY = lp.y
                     touchX = event.rawX; touchY = event.rawY
                     handler.removeCallbacks(longPressRunnable)
@@ -833,6 +1070,7 @@ class PetOverlayService : Service() {
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (scaling) return true
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
                     if (abs(dx) > 12 || abs(dy) > 12) {
@@ -853,13 +1091,13 @@ class PetOverlayService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragging = false
                     handler.removeCallbacks(longPressRunnable)
-                    val dropClose = moved && isOverDismissZone(event.rawX, event.rawY)
+                    val dropClose = moved && !scaling && isOverDismissZone(event.rawX, event.rawY)
                     hideDismissZone()
                     if (dropClose) {
                         closeFloatingPetsOnly()
                         return true
                     }
-                    if (!moved && !longPressFired) {
+                    if (!moved && !scaling && !longPressFired) {
                         val now = System.currentTimeMillis()
                         if (now - lastTapTime < 340L) {
                             localSpeech = "$batteryLevel% • ${latestTempC}°C"
@@ -873,6 +1111,7 @@ class PetOverlayService : Service() {
                         lastTapTime = now
                         invalidate()
                     }
+                    scaling = false
                     return true
                 }
             }

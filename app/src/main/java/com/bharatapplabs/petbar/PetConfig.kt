@@ -46,6 +46,15 @@ object PetConfig {
         "PARTY" to "🎉 Party"
     )
 
+    val PILL_THEMES = listOf(
+        "MIDNIGHT" to "Midnight",
+        "FROST" to "Glass Frost",
+        "PINK" to "Pastel Pink",
+        "GOLD" to "Cyber Gold",
+        "CLEAR" to "Clear",
+        "AMOLED" to "AMOLED"
+    )
+
     val AGE_MODES = listOf(
         "TEENS" to "Kids/Teens",
         "ADULT" to "Creator",
@@ -68,6 +77,14 @@ object PetConfig {
         return next
     }
 
+    fun cycleNextPillTheme(ctx: Context): Pair<String, String> {
+        val cur = getPillTheme(ctx)
+        val idx = PILL_THEMES.indexOfFirst { it.first == cur }.coerceAtLeast(0)
+        val next = PILL_THEMES[(idx + 1) % PILL_THEMES.size]
+        setPillTheme(ctx, next.first)
+        return next
+    }
+
     private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun getSelectedPet(ctx: Context): String = sp(ctx).getString("pet_id", "blue_cat") ?: "blue_cat"
@@ -76,6 +93,9 @@ object PetConfig {
     fun getHat(ctx: Context): String = sp(ctx).getString("hat_id", "NONE") ?: "NONE"
     fun setHat(ctx: Context, id: String) { sp(ctx).edit().putString("hat_id", id).apply() }
 
+    fun getPillTheme(ctx: Context): String = sp(ctx).getString("pill_theme", "MIDNIGHT") ?: "MIDNIGHT"
+    fun setPillTheme(ctx: Context, id: String) { sp(ctx).edit().putString("pill_theme", id).apply() }
+
     fun getXp(ctx: Context): Int = sp(ctx).getInt("pet_xp", 0)
     fun addXp(ctx: Context, delta: Int): Int {
         val nv = getXp(ctx) + delta
@@ -83,6 +103,18 @@ object PetConfig {
         return nv
     }
     fun getLevel(ctx: Context): Int = 1 + (getXp(ctx) / 50)
+
+    fun isShowBatteryPill(ctx: Context): Boolean = sp(ctx).getBoolean("show_pill", true)
+    fun setShowBatteryPill(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("show_pill", v).apply() }
+
+    fun isPillLocked(ctx: Context): Boolean = sp(ctx).getBoolean("pill_locked", false)
+    fun setPillLocked(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("pill_locked", v).apply() }
+
+    fun isPillShowTemp(ctx: Context): Boolean = sp(ctx).getBoolean("pill_temp", false)
+    fun setPillShowTemp(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("pill_temp", v).apply() }
+
+    fun isAutoHideLandscape(ctx: Context): Boolean = sp(ctx).getBoolean("auto_hide_land", true)
+    fun setAutoHideLandscape(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_hide_land", v).apply() }
 
     fun isShowSignalPet(ctx: Context): Boolean = sp(ctx).getBoolean("signal_pet", true)
     fun setShowSignalPet(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("signal_pet", v).apply() }
@@ -99,17 +131,20 @@ object PetConfig {
     fun isFpsSaver(ctx: Context): Boolean = sp(ctx).getBoolean("fps_saver", false)
     fun setFpsSaver(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("fps_saver", v).apply() }
 
-    fun getPetSizeDp(ctx: Context): Int = sp(ctx).getInt("pet_size_dp", 96).coerceIn(56, 140)
-    fun setPetSizeDp(ctx: Context, v: Int) { sp(ctx).edit().putInt("pet_size_dp", v.coerceIn(56, 140)).apply() }
+    fun getPetSizeDp(ctx: Context): Int = sp(ctx).getInt("pet_size_dp", 96).coerceIn(48, 160)
+    fun setPetSizeDp(ctx: Context, v: Int) { sp(ctx).edit().putInt("pet_size_dp", v.coerceIn(48, 160)).apply() }
 
-    fun getBarScalePct(ctx: Context): Int = sp(ctx).getInt("bar_scale_pct", 105).coerceIn(80, 140)
-    fun setBarScalePct(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_scale_pct", v.coerceIn(80, 140)).apply() }
+    fun getBarScalePct(ctx: Context): Int = sp(ctx).getInt("bar_scale_pct", 105).coerceIn(70, 160)
+    fun setBarScalePct(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_scale_pct", v.coerceIn(70, 160)).apply() }
 
-    fun getBarOffsetX(ctx: Context): Int = sp(ctx).getInt("bar_x_dp", 120)
-    fun setBarOffsetX(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_x_dp", v).apply() }
+    fun getOverlayAlphaPct(ctx: Context): Int = sp(ctx).getInt("alpha_pct", 100).coerceIn(40, 100)
+    fun setOverlayAlphaPct(ctx: Context, v: Int) { sp(ctx).edit().putInt("alpha_pct", v.coerceIn(40, 100)).apply() }
 
-    fun getBarOffsetY(ctx: Context): Int = sp(ctx).getInt("bar_y_dp", 4)
-    fun setBarOffsetY(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_y_dp", v).apply() }
+    fun getBarPosX(ctx: Context): Int = sp(ctx).getInt("bar_pos_x", -1)
+    fun setBarPosX(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_pos_x", v).apply() }
+
+    fun getBarPosY(ctx: Context): Int = sp(ctx).getInt("bar_pos_y", -1)
+    fun setBarPosY(ctx: Context, v: Int) { sp(ctx).edit().putInt("bar_pos_y", v).apply() }
 
     fun getPetCount(ctx: Context): Int = sp(ctx).getInt("pet_count", 1).coerceIn(1, 4)
     fun setPetCount(ctx: Context, v: Int) { sp(ctx).edit().putInt("pet_count", v.coerceIn(1, 4)).apply() }
@@ -120,13 +155,13 @@ object PetConfig {
     fun getMoodOverride(ctx: Context): String = sp(ctx).getString("mood_override", "") ?: ""
     fun setMoodOverride(ctx: Context, v: String) { sp(ctx).edit().putString("mood_override", v).apply() }
 
-    fun getTrollMode(ctx: Context): Int = sp(ctx).getInt("troll_mode", 0) // 0=Real, 1=Fake 1%, 999=Fake 999%
+    fun getTrollMode(ctx: Context): Int = sp(ctx).getInt("troll_mode", 0)
     fun setTrollMode(ctx: Context, v: Int) { sp(ctx).edit().putInt("troll_mode", v).apply() }
 
     fun getAgeMode(ctx: Context): String = sp(ctx).getString("age_mode", "ADULT") ?: "ADULT"
     fun setAgeMode(ctx: Context, v: String) { sp(ctx).edit().putString("age_mode", v).apply() }
 
-    fun getCompanionFreq(ctx: Context): Int = sp(ctx).getInt("companion_freq", 1) // 0=Off, 1=Gentle, 2=Playful
+    fun getCompanionFreq(ctx: Context): Int = sp(ctx).getInt("companion_freq", 1)
     fun setCompanionFreq(ctx: Context, v: Int) { sp(ctx).edit().putInt("companion_freq", v).apply() }
 
     fun getInterests(ctx: Context): Set<String> =
@@ -149,7 +184,7 @@ object PetConfig {
         val pool = mutableListOf<String>()
 
         when (age) {
-            "TEENS" -> pool.addAll(listOf("Wanna set a study timer? ⏰", "Hydrate check! 💧", "You got this! ✨", "Hold me for tricks! 😜"))
+            "TEENS" -> pool.addAll(listOf("Wanna set a study timer? ⏰", "Hydrate check! 💧", "You got this! ✨", "Pinch me to resize! 😜"))
             "PRO" -> pool.addAll(listOf("25m focus sprint? 🍅", "Need a quick reminder? ⏰", "Posture & eye break! 👀", "Hold me for Assist ✨"))
             "SENIOR" -> pool.addAll(listOf("Time for a glass of water 💧", "Need a gentle reminder? ⏰", "Hope your day is bright ☀️", "Tap me anytime ♥"))
             else -> pool.addAll(listOf("Need help or a reminder? ⏰", "Quick 25m focus mode? 🍅", "Stretch & sip water! 💧", "Hold me for menu ✨"))

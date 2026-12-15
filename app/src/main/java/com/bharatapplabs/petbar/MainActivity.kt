@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private val petCards = mutableMapOf<String, LinearLayout>()
     private val moodBtns = mutableMapOf<String, Button>()
     private val hatBtns = mutableMapOf<String, Button>()
+    private val themeBtns = mutableMapOf<String, Button>()
     private val ageBtns = mutableMapOf<String, Button>()
     private val freqBtns = mutableMapOf<Int, Button>()
     private val interestBtns = mutableMapOf<String, Button>()
@@ -75,54 +76,47 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(22), dp(18), dp(36))
         }
 
-        val title = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "PetBar Studio v${BuildConfig.VERSION_NAME}"
-            textSize = 26f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#181C2E"))
-        }
-        val subtitle = TextView(this).apply {
-            text = "100% Free & Offline • 18 Pets • Drag to ✕ or Hold for Assistant"
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#0D9488"))
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(12))
-        }
-        root.addView(title)
-        root.addView(subtitle)
-
-        batteryHealthTv = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#1E293B"))
-            background = cardBg("#EFFDF8", "#99F6E4", 14, 1)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
-        root.addView(batteryHealthTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(12)
+            textSize = 26f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#181C2E"))
+        })
+        root.addView(TextView(this).apply {
+            text = "100% Free & Offline • Drag Pill or Pet • Pinch 2 Fingers to Resize"
+            textSize = 12.5f; setTextColor(Color.parseColor("#0D9488"))
+            setTypeface(null, Typeface.BOLD); setPadding(0, dp(2), 0, dp(10))
         })
 
+        batteryHealthTv = TextView(this).apply {
+            textSize = 13f; setTextColor(Color.parseColor("#1E293B"))
+            background = cardBg("#EFFDF8", "#99F6E4", 14, 1); setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        root.addView(batteryHealthTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
         toggleBtn = Button(this).apply {
-            textSize = 15.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            textSize = 15.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(16), dp(14), dp(16), dp(14))
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    showTrustPermissionGuide()
-                    return@setOnClickListener
+                    showTrustPermissionGuide(); return@setOnClickListener
                 }
                 if (PetOverlayService.isRunning) {
                     stopService(Intent(this@MainActivity, PetOverlayService::class.java))
                 } else {
+                    PetConfig.setShowBatteryPill(this@MainActivity, true)
                     PetConfig.setShowFloatingPet(this@MainActivity, true)
                     ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, PetOverlayService::class.java))
                 }
                 window.decorView.postDelayed({ refreshButtonState() }, 250)
             }
         }
-        root.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(14)
-        })
+        root.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        // Quick Gestures Tip Banner
+        root.addView(TextView(this).apply {
+            text = "Gestures:  Drag to ✕ = Close item  •  Pinch 2 fingers = Resize  •  Hold = Quick Menu  •  Tap = ♥  •  Double-Tap = Temp"
+            textSize = 11.5f; setTextColor(Color.parseColor("#475569"))
+            background = cardBg("#F1F5F9", "#CBD5E1", 12, 1); setPadding(dp(12), dp(8), dp(12), dp(8))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Live Mood Tester
         root.addView(sectionHeader("Test Live Pet Expressions:"))
@@ -135,10 +129,26 @@ class MainActivity : AppCompatActivity() {
             moodBtns[code] = b
             moodRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), dp(12)) })
         }
-        root.addView(moodRow)
-        highlightMoodButtons()
+        root.addView(moodRow); highlightMoodButtons()
 
-        // Wearable Hats & Accessories
+        // Battery Pill Themes (6 Styles!)
+        root.addView(sectionHeader("Floating Battery Pill Theme:"))
+        val themeGrid = GridLayout(this).apply { columnCount = 3 }
+        for ((id, label) in PetConfig.PILL_THEMES) {
+            val b = Button(this).apply {
+                text = label; textSize = 11.5f; isAllCaps = false
+                setOnClickListener { PetConfig.setPillTheme(this@MainActivity, id); highlightThemeButtons(); refreshOverlay() }
+            }
+            themeBtns[id] = b
+            themeGrid.addView(b, GridLayout.LayoutParams().apply {
+                width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
+        }
+        root.addView(themeGrid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        highlightThemeButtons()
+
+        // Wearable Hats
         root.addView(sectionHeader("Pet Accessories & Hats (All Free):"))
         val hatGrid = GridLayout(this).apply { columnCount = 3 }
         for ((id, label) in PetConfig.HATS) {
@@ -149,18 +159,16 @@ class MainActivity : AppCompatActivity() {
             hatBtns[id] = b
             hatGrid.addView(b, GridLayout.LayoutParams().apply {
                 width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(dp(3), dp(3), dp(3), dp(3))
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3))
             })
         }
         root.addView(hatGrid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
         highlightHatButtons()
 
-        // Lifelong Companion Personalization (Age + Interests + Frequency)
+        // Companion Personality Card
         val compCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1); setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         compCard.addView(sectionHeader("Companion Personality & Age Vibe:"))
         val ageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -172,8 +180,7 @@ class MainActivity : AppCompatActivity() {
             ageBtns[code] = b
             ageRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), dp(8)) })
         }
-        compCard.addView(ageRow)
-        highlightAgeButtons()
+        compCard.addView(ageRow); highlightAgeButtons()
 
         compCard.addView(sectionHeader("Your Interests (Tailors Pet Check-Ins — 100% Private):"))
         val intGrid = GridLayout(this).apply { columnCount = 4 }
@@ -185,12 +192,10 @@ class MainActivity : AppCompatActivity() {
             interestBtns[item] = b
             intGrid.addView(b, GridLayout.LayoutParams().apply {
                 width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(dp(2), dp(2), dp(2), dp(2))
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(2), dp(2), dp(2), dp(2))
             })
         }
-        compCard.addView(intGrid)
-        highlightInterestButtons()
+        compCard.addView(intGrid); highlightInterestButtons()
 
         compCard.addView(sectionHeader("Helpful Check-In Pop-Ups (Never Intrusive):"))
         val freqRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -202,20 +207,17 @@ class MainActivity : AppCompatActivity() {
             freqBtns[code] = b
             freqRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(4)) })
         }
-        compCard.addView(freqRow)
-        highlightFreqButtons()
+        compCard.addView(freqRow); highlightFreqButtons()
         root.addView(compCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        // Sliders Card
+        // Size & Opacity Sliders Card
         val sliderCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1); setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        addSlider(sliderCard, "Floating Pet Size", 56, 140, PetConfig.getPetSizeDp(this), "dp") { PetConfig.setPetSizeDp(this, it); refreshOverlay() }
-        addSlider(sliderCard, "Status Bar Pill Size", 80, 140, PetConfig.getBarScalePct(this), "%") { PetConfig.setBarScalePct(this, it); refreshOverlay() }
-        addSlider(sliderCard, "Status Bar Left/Right", 0, 320, PetConfig.getBarOffsetX(this), "dp") { PetConfig.setBarOffsetX(this, it); refreshOverlay() }
-        addSlider(sliderCard, "Status Bar Up/Down", 0, 90, PetConfig.getBarOffsetY(this), "dp") { PetConfig.setBarOffsetY(this, it); refreshOverlay() }
+        addSlider(sliderCard, "Floating Pet Size (or pinch 2 fingers)", 48, 160, PetConfig.getPetSizeDp(this), "dp") { PetConfig.setPetSizeDp(this, it); refreshOverlay() }
+        addSlider(sliderCard, "Battery Pill Size (or pinch 2 fingers)", 70, 160, PetConfig.getBarScalePct(this), "%") { PetConfig.setBarScalePct(this, it); refreshOverlay() }
+        addSlider(sliderCard, "Overlay Opacity (Transparency)", 40, 100, PetConfig.getOverlayAlphaPct(this), "%") { PetConfig.setOverlayAlphaPct(this, it); refreshOverlay() }
         root.addView(sliderCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Multi-Pet Party Mode
@@ -229,10 +231,9 @@ class MainActivity : AppCompatActivity() {
             partyBtns[cnt] = b
             partyRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
         }
-        root.addView(partyRow)
-        highlightPartyButtons()
+        root.addView(partyRow); highlightPartyButtons()
 
-        // Battery Health Charge Alarm + Fun Battery Prank
+        // Charge Alarm & Prank
         root.addView(sectionHeader("Battery Health Charge Alarm:"))
         val alarmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((target, label) in listOf(0 to "Off", 80 to "80% Longevity", 100 to "100% Full")) {
@@ -243,8 +244,7 @@ class MainActivity : AppCompatActivity() {
             alarmBtns[target] = b
             alarmRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
         }
-        root.addView(alarmRow)
-        highlightAlarmButtons()
+        root.addView(alarmRow); highlightAlarmButtons()
 
         root.addView(sectionHeader("Fun Battery Prank Display (Visual Only):"))
         val trollRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -256,26 +256,28 @@ class MainActivity : AppCompatActivity() {
             trollBtns[mode] = b
             trollRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
         }
-        root.addView(trollRow)
-        highlightTrollButtons()
+        root.addView(trollRow); highlightTrollButtons()
 
-        // Toggles
+        // Smart Toggles
         val toggles = listOf(
+            Triple("Show Floating Emoji Battery Pill", PetConfig.isShowBatteryPill(this), { v: Boolean -> PetConfig.setShowBatteryPill(this, v) }),
+            Triple("Lock Battery Pill Position (Prevent Accidental Drag)", PetConfig.isPillLocked(this), { v: Boolean -> PetConfig.setPillLocked(this, v) }),
+            Triple("Show Live Temperature (°C) Inside Battery Pill", PetConfig.isPillShowTemp(this), { v: Boolean -> PetConfig.setPillShowTemp(this, v) }),
             Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this), { v: Boolean -> PetConfig.setShowSignalPet(this, v) }),
-            Triple("Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
+            Triple("Show Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
             Triple("Autonomous Walking, Hopping & Tricks", PetConfig.isAutoWalk(this), { v: Boolean -> PetConfig.setAutoWalk(this, v) }),
+            Triple("Auto-Hide in Fullscreen Landscape (Videos & Games)", PetConfig.isAutoHideLandscape(this), { v: Boolean -> PetConfig.setAutoHideLandscape(this, v) }),
             Triple("Ghost Mode (Touch Pass-Through for Gaming)", PetConfig.isGhostMode(this), { v: Boolean -> PetConfig.setGhostMode(this, v) }),
             Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this), { v: Boolean -> PetConfig.setFpsSaver(this, v) })
         )
         for ((label, checked, setter) in toggles) {
-            val cb = CheckBox(this).apply {
+            root.addView(CheckBox(this).apply {
                 text = label; isChecked = checked; setTextColor(Color.parseColor("#1E293B"))
                 setOnCheckedChangeListener { _, isChecked -> setter(isChecked); refreshOverlay() }
-            }
-            root.addView(cb)
+            })
         }
 
-        // 18 Free Pets 3-Column Grid
+        // 18 Free Pets Grid
         root.addView(sectionHeader("Choose Your Live Pet (All 18 Free Forever):"))
         val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = true }
         for (pet in PetConfig.PETS) {
@@ -295,34 +297,28 @@ class MainActivity : AppCompatActivity() {
             petCards[pet.id] = card
             grid.addView(card, GridLayout.LayoutParams().apply {
                 width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(dp(4), dp(4), dp(4), dp(4))
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(4), dp(4), dp(4), dp(4))
             })
         }
         root.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
         highlightPetCards()
 
-        val shareBtn = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "Share PetBar Studio With Friends (100% Free)"
-            isAllCaps = false; setTextColor(Color.WHITE)
-            background = cardBg("#FF4D88", "#FF4D88", 12, 0)
+            isAllCaps = false; setTextColor(Color.WHITE); background = cardBg("#FF4D88", "#FF4D88", 12, 0)
             setOnClickListener {
-                val send = Intent(Intent.ACTION_SEND).apply {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "Get 18 free animated screen pets, live emoji battery & companion assistant with ZERO forced ads! ${PetConfig.WEB_URL}")
-                }
-                startActivity(Intent.createChooser(send, "Share PetBar Studio"))
+                    putExtra(Intent.EXTRA_TEXT, "Get 18 free animated screen pets, floating pinch-to-resize emoji battery & companion assistant with ZERO forced ads! ${PetConfig.WEB_URL}")
+                }, "Share PetBar Studio"))
             }
-        }
-        root.addView(shareBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
-        val guideBtn = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "How Screen Overlay Works (100% Offline & Private)"
-            isAllCaps = false; setTextColor(Color.parseColor("#0F766E"))
-            background = cardBg("#CCFBF1", "#5EEAD4", 12, 1)
+            isAllCaps = false; setTextColor(Color.parseColor("#0F766E")); background = cardBg("#CCFBF1", "#5EEAD4", 12, 1)
             setOnClickListener { showTrustPermissionGuide(infoOnly = true) }
-        }
-        root.addView(guideBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         scroll.addView(root)
         setContentView(scroll)
@@ -350,7 +346,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTrustPermissionGuide(infoOnly: Boolean = false) {
         val lines = listOf(
-            "PetBar Studio needs Android's 'Display over other apps' switch so your live battery pet stays visible on screen.",
+            "PetBar Studio needs Android's 'Display over other apps' switch so your live battery pill and screen pet stay visible.",
             "",
             "Quick 5-Second Setup:",
             "1. Tap 'Open Settings' below",
@@ -403,6 +399,14 @@ class MainActivity : AppCompatActivity() {
         for ((code, btn) in moodBtns) {
             val a = code == cur
             btn.background = if (a) cardBg("#181C2E", "#00FFA3", 10, 2) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
+            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        }
+    }
+    private fun highlightThemeButtons() {
+        val cur = PetConfig.getPillTheme(this)
+        for ((id, btn) in themeBtns) {
+            val a = id == cur
+            btn.background = if (a) cardBg("#0F172A", "#00FFA3", 10, 2) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
             btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
         }
     }

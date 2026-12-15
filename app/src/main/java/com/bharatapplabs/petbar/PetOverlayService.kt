@@ -37,6 +37,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
@@ -47,6 +54,8 @@ class PetOverlayService : Service() {
         const val ACTION_REFRESH = "com.bharatapplabs.petbar.REFRESH"
         const val ACTION_TOGGLE_PAUSE = "com.bharatapplabs.petbar.TOGGLE_PAUSE"
         const val ACTION_TOGGLE_GHOST = "com.bharatapplabs.petbar.TOGGLE_GHOST"
+        const val ACTION_VOICE_REPLY = "com.bharatapplabs.petbar.VOICE_REPLY"
+        const val ACTION_TOSS_YARN = "com.bharatapplabs.petbar.TOSS_YARN"
         var isRunning = false
         var isPaused = false
         var latestLevel = 85
@@ -57,6 +66,14 @@ class PetOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var barView: StatusBarOverlayView? = null
     private var barParams: WindowManager.LayoutParams? = null
+    private var fullStatusBarView: FullStatusBarView? = null
+    private var dynamicIslandView: DynamicIslandView? = null
+    private var dynamicIslandParams: WindowManager.LayoutParams? = null
+    private var yarnBallView: YarnBallView? = null
+    private var yarnBallParams: WindowManager.LayoutParams? = null
+    private var yarnActive = false
+    private var yarnCenterX = 0f
+    private var yarnCenterY = 0f
     private var quickMenuView: View? = null
     private var dismissZoneView: DismissZoneView? = null
     private val petViews = mutableListOf<FloatingPetView>()
@@ -146,6 +163,9 @@ class PetOverlayService : Service() {
 
     private fun forceRedraw() {
         barView?.invalidate()
+        fullStatusBarView?.invalidate()
+        dynamicIslandView?.invalidate()
+        yarnBallView?.invalidate()
         petViews.forEach { it.invalidate() }
     }
 
@@ -187,6 +207,9 @@ class PetOverlayService : Service() {
 
             if (screenOn && !isPaused && !hiddenForLandscape) {
                 barView?.invalidate()
+                fullStatusBarView?.invalidate()
+                dynamicIslandView?.invalidate()
+                yarnBallView?.stepBall()
                 petViews.forEach {
                     it.stepPhysics()
                     it.invalidate()
@@ -254,6 +277,22 @@ class PetOverlayService : Service() {
                 detachOverlays()
                 if (!isPaused && !hiddenForLandscape) attachOverlays()
                 startForegroundCompat()
+            }
+            ACTION_VOICE_REPLY -> {
+                val bubble = intent.getStringExtra("bubble") ?: ""
+                val doRefresh = intent.getBooleanExtra("refresh", false)
+                if (doRefresh) {
+                    dismissQuickMenu()
+                    detachOverlays()
+                    if (!isPaused && !hiddenForLandscape) attachOverlays()
+                }
+                if (bubble.isNotEmpty()) {
+                    triggerReaction(bubble, 4400L)
+                    forceRedraw()
+                }
+            }
+            ACTION_TOSS_YARN -> {
+                spawnYarnBall()
             }
         }
         return START_STICKY
@@ -911,7 +950,56 @@ class PetOverlayService : Service() {
         val screenH = resources.displayMetrics.heightPixels
         val alphaVal = PetConfig.getOverlayAlphaPct(this) / 100f
 
-        if (PetConfig.isShowBatteryPill(this)) {
+        val sbRes = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val sysSbH = if (sbRes > 0) resources.getDimensionPixelSize(sbRes) else (28 * dp).toInt()
+
+        if (PetConfig.isFullStatusBar(this)) {
+            val sbH = (PetConfig.getStatusBarHeightDp(this) * dp).toInt()
+            val flp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                sbH,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0
+                y = 0
+                alpha = alphaVal
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            fullStatusBarView = FullStatusBarView(this)
+            runCatching { wm.addView(fullStatusBarView, flp) }
+        }
+
+        if (PetConfig.isDynamicIsland(this)) {
+            val iw = (188 * dp).toInt()
+            val ih = (62 * dp).toInt()
+            val savedX = PetConfig.getBarPosX(this)
+            val savedY = PetConfig.getBarPosY(this)
+            val minIslandY = sysSbH + (6 * dp).toInt()
+            val initX = if (savedX >= 0) savedX.coerceIn(0, (screenW - iw).coerceAtLeast(0)) else ((screenW - iw) / 2).coerceAtLeast(0)
+            val initY = if (savedY > -9000) savedY.coerceIn(minIslandY, (screenH - ih - 60).coerceAtLeast(minIslandY)) else minIslandY
+            val ilp = WindowManager.LayoutParams(
+                iw, ih,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = initX
+                y = initY
+                alpha = alphaVal
+            }
+            dynamicIslandParams = ilp
+            dynamicIslandView = DynamicIslandView(this, ilp, minIslandY)
+            runCatching { wm.addView(dynamicIslandView, ilp) }
+        } else if (PetConfig.isShowBatteryPill(this)) {
             val (bw, bh) = calcBarDims()
             val savedX = PetConfig.getBarPosX(this)
             val savedY = PetConfig.getBarPosY(this)
@@ -977,6 +1065,12 @@ class PetOverlayService : Service() {
 
     private fun detachOverlays() {
         hideDismissZone()
+        despawnYarnBall()
+        fullStatusBarView?.let { runCatching { wm.removeView(it) } }
+        fullStatusBarView = null
+        dynamicIslandView?.let { runCatching { wm.removeView(it) } }
+        dynamicIslandView = null
+        dynamicIslandParams = null
         barView?.let { runCatching { wm.removeView(it) } }
         barView = null
         barParams = null
@@ -1234,6 +1328,9 @@ class PetOverlayService : Service() {
         private var activeAntic = ""
         private var anticUntil = 0L
         private var spinDeg = 0f
+        private var facingLeft = false
+        private var climbingEdge = 0
+        private var climbUntil = 0L
         private var pinchStartDist = 0f
         private var pinchStartDp = 96f
 
@@ -1243,7 +1340,7 @@ class PetOverlayService : Service() {
             if (dragging && !moved && !scaling) {
                 longPressFired = true
                 hideDismissZone()
-                showQuickMenu(lp.x, lp.y)
+                showRadialWheel(lp.x + lp.width / 2, lp.y + lp.height / 2)
             }
         }
 
@@ -1269,26 +1366,85 @@ class PetOverlayService : Service() {
             if (spinDeg > 0f) spinDeg = (spinDeg - 24f).coerceAtLeast(0f)
             if (dragging || scaling) return
 
-            if (Random.nextInt(420) == 0 && now > anticUntil && now > loveUntil) triggerRandomAntic()
-            if (!PetConfig.isAutoWalk(context)) return
-
+            val dp = resources.displayMetrics.density
             val screenW = resources.displayMetrics.widthPixels
             val screenH = resources.displayMetrics.heightPixels
             val maxX = (screenW - lp.width).coerceAtLeast(0)
             val maxY = (screenH - lp.height - 60).coerceAtLeast(60)
 
+            // Chase active glowing Yarn Ball!
+            if (yarnActive) {
+                climbingEdge = 0
+                val myCx = lp.x + lp.width / 2f
+                val myCy = lp.y + lp.height / 2f
+                val dx = yarnCenterX - myCx
+                val dy = yarnCenterY - myCy
+                val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                if (dist < 52f * dp) {
+                    despawnYarnBall()
+                    PetConfig.addXp(context, 15)
+                    loveUntil = now + 2400L
+                    spinDeg = 360f
+                    localSpeech = "Caught it! +15 XP 🧶"
+                    localSpeechUntil = now + 3200L
+                    playChime()
+                    return
+                }
+                val speed = 11.5f * (dp / 2.5f).coerceAtLeast(1f)
+                vx = (dx / dist.coerceAtLeast(1f)) * speed
+                vy = (dy / dist.coerceAtLeast(1f)) * speed
+                facingLeft = vx < 0f
+                lp.x = (lp.x + vx.toInt()).coerceIn(0, maxX)
+                lp.y = (lp.y + vy.toInt()).coerceIn(60, maxY)
+                runCatching { wm.updateViewLayout(this, lp) }
+                return
+            }
+
+            if (Random.nextInt(420) == 0 && now > anticUntil && now > loveUntil) triggerRandomAntic()
+            if (!PetConfig.isAutoWalk(context)) return
+
+            if (climbingEdge != 0) {
+                if (now > climbUntil) {
+                    climbingEdge = 0
+                    vx = if (lp.x <= 4) 3.8f else -3.8f
+                } else {
+                    val ny = (lp.y - (2.4f * dp).toInt()).coerceIn(80, maxY)
+                    if (ny != lp.y) {
+                        lp.y = ny
+                        runCatching { wm.updateViewLayout(this, lp) }
+                    }
+                    return
+                }
+            }
+
             var nx = lp.x + vx.toInt()
             var ny = lp.y + vy.toInt()
 
-            if (nx <= 0) { nx = 0; vx = abs(vx) }
-            else if (nx >= maxX) { nx = maxX; vx = -abs(vx) }
+            if (nx <= 0) {
+                nx = 0
+                if (Random.nextInt(4) == 0) {
+                    climbingEdge = -1
+                    climbUntil = now + 2600L
+                } else {
+                    vx = abs(vx)
+                }
+            } else if (nx >= maxX) {
+                nx = maxX
+                if (Random.nextInt(4) == 0) {
+                    climbingEdge = 1
+                    climbUntil = now + 2600L
+                } else {
+                    vx = -abs(vx)
+                }
+            }
 
             if (ny <= 60) { ny = 60; vy = abs(vy) * 0.6f }
             else if (ny >= maxY) { ny = maxY; vy = -abs(vy) * 0.5f }
 
             vy *= 0.92f
-            if (abs(vx) > 3.2f) vx *= 0.95f
+            if (abs(vx) > 3.4f) vx *= 0.95f
             if (Random.nextInt(170) == 0) vy = -12f
+            if (abs(vx) > 0.2f) facingLeft = vx < 0f
 
             if (abs(nx - lp.x) >= 2 || abs(ny - lp.y) >= 2) {
                 lp.x = nx; lp.y = ny
@@ -1315,11 +1471,22 @@ class PetOverlayService : Service() {
                 else -> null
             }
             val dp = resources.displayMetrics.density
-            PetCanvasRenderer.drawMascot(
-                canvas, width / 2f, height * 0.60f, PetConfig.getPetSizeDp(context) * dp,
-                petStyle, mood, animPhase + phaseOffset, showFx = true, loveProgress = loveProg,
-                speech = speech, hat = PetConfig.getHat(context), antic = activeAntic, spinDeg = spinDeg
-            )
+            val bmp = PetSpriteBank.loadSprite(context, petStyle.id)
+            if (bmp != null) {
+                PetCanvasRenderer.drawIllustratedPet(
+                    canvas, width / 2f, height * 0.58f, PetConfig.getPetSizeDp(context) * dp,
+                    bmp, mood, animPhase + phaseOffset, showFx = true, loveProgress = loveProg,
+                    speech = speech, hat = PetConfig.getHat(context), spinDeg = spinDeg,
+                    facingLeft = facingLeft, evolutionStage = PetConfig.getEvolutionStage(context),
+                    climbingEdge = climbingEdge
+                )
+            } else {
+                PetCanvasRenderer.drawMascot(
+                    canvas, width / 2f, height * 0.60f, PetConfig.getPetSizeDp(context) * dp,
+                    petStyle, mood, animPhase + phaseOffset, showFx = true, loveProgress = loveProg,
+                    speech = speech, hat = PetConfig.getHat(context), antic = activeAntic, spinDeg = spinDeg
+                )
+            }
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1406,8 +1573,9 @@ class PetOverlayService : Service() {
                                 Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                             }
                         } else if (now - lastTapTime < 340L) {
-                            localSpeech = "$batteryLevel% • ${latestTempC}°C"
-                            localSpeechUntil = now + 2800L
+                            spawnYarnBall()
+                            localSpeech = "Yarn time! 🧶"
+                            localSpeechUntil = now + 2200L
                         } else {
                             PetConfig.addXp(context, 5)
                             loveUntil = now + 2200L
@@ -1424,4 +1592,442 @@ class PetOverlayService : Service() {
             return super.onTouchEvent(event)
         }
     }
+
+    inner class FullStatusBarView(ctx: Context) : View(ctx) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+        override fun onDraw(canvas: Canvas) {
+            val dp = resources.displayMetrics.density
+            val gradId = PetConfig.getStatusBarGradient(context)
+            val cols = PetConfig.gradientColors(gradId)
+            val lightBg = PetConfig.isLightGradient(gradId)
+            val margin = PetConfig.getStatusBarMarginDp(context) * dp
+            val rounded = PetConfig.isStatusBarRounded(context)
+            val topPad = if (rounded) 2f * dp else 0f
+            val rect = RectF(margin, topPad, width - margin, height - (if (rounded) 2f * dp else 0f))
+            val radius = if (rounded) rect.height() * 0.5f else 0f
+
+            bgPaint.shader = LinearGradient(rect.left, 0f, rect.right, 0f, cols[0], cols[1], Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+            bgPaint.shader = null
+
+            val fg = if (lightBg) Color.parseColor("#0F172A") else Color.WHITE
+            val cy = rect.centerY()
+
+            // Left: live clock + mini pet icon
+            textPaint.color = fg
+            textPaint.textSize = (rect.height() * 0.46f).coerceIn(11f * dp, 15f * dp)
+            textPaint.textAlign = Paint.Align.LEFT
+            val timeStr = timeFmt.format(Date())
+            val leftStart = rect.left + 12f * dp
+            val fm = textPaint.fontMetrics
+            canvas.drawText(timeStr, leftStart, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+
+            val petId = PetConfig.getSelectedPet(context)
+            val bmp = PetSpriteBank.loadSprite(context, petId)
+            val iconSize = (rect.height() * 0.72f).coerceIn(16f * dp, 24f * dp)
+            val iconCx = leftStart + textPaint.measureText(timeStr) + 16f * dp
+            if (bmp != null) {
+                val dst = RectF(iconCx - iconSize / 2f, cy - iconSize / 2f, iconCx + iconSize / 2f, cy + iconSize / 2f)
+                canvas.drawBitmap(bmp, null, dst, bmpPaint)
+            } else {
+                val style = PetConfig.byId(petId)
+                val mood = PetCanvasRenderer.moodFor(batteryLevel, isCharging, PetConfig.getActiveMoodOverride(context))
+                PetCanvasRenderer.drawMascot(canvas, iconCx, cy, iconSize, style, mood, animPhase, showFx = false)
+            }
+
+            // Right: battery % + liquid battery capsule + signal bars
+            val displayLvl = when (PetConfig.getTrollMode(context)) {
+                1 -> 1; 2 -> 999; else -> batteryLevel
+            }
+            val pctText = if (isCharging) "$displayLvl%⚡" else "$displayLvl%"
+            textPaint.textAlign = Paint.Align.RIGHT
+            val rightEdge = rect.right - 12f * dp
+            canvas.drawText(pctText, rightEdge, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+
+            val pctW = textPaint.measureText(pctText)
+            val batW = 24f * dp
+            val batH = (rect.height() * 0.44f).coerceIn(10f * dp, 14f * dp)
+            val batRight = rightEdge - pctW - 6f * dp
+            val batLeft = batRight - batW
+            val batRect = RectF(batLeft, cy - batH / 2f, batRight, cy + batH / 2f)
+            strokePaint.color = fg
+            strokePaint.strokeWidth = 1.5f * dp
+            canvas.drawRoundRect(batRect, 3.5f * dp, 3.5f * dp, strokePaint)
+
+            val fillFrac = (batteryLevel / 100f).coerceIn(0.08f, 1f)
+            val fillColor = when {
+                isCharging -> Color.parseColor("#00FFA3")
+                batteryLevel < 20 -> Color.parseColor("#FF4757")
+                batteryLevel < 40 -> Color.parseColor("#F59E0B")
+                else -> if (lightBg) Color.parseColor("#059669") else Color.parseColor("#34D399")
+            }
+            barPaint.color = fillColor
+            val pad = 2f * dp
+            canvas.drawRoundRect(
+                RectF(batRect.left + pad, batRect.top + pad, batRect.left + pad + (batW - 2 * pad) * fillFrac, batRect.bottom - pad),
+                2f * dp, 2f * dp, barPaint
+            )
+
+            // Signal bars left of battery
+            barPaint.color = fg
+            val sigBaseX = batLeft - 18f * dp
+            for (i in 0 until 4) {
+                val bh = (4f + i * 2.3f) * dp
+                val bx = sigBaseX + i * 3.6f * dp
+                canvas.drawRoundRect(RectF(bx, cy + batH * 0.45f - bh, bx + 2.2f * dp, cy + batH * 0.45f), 1f * dp, 1f * dp, barPaint)
+            }
+        }
+    }
+
+    inner class DynamicIslandView(
+        ctx: Context,
+        private val lp: WindowManager.LayoutParams,
+        private val minIslandY: Int
+    ) : View(ctx) {
+        private var expanded = false
+        private var startX = 0
+        private var startY = 0
+        private var touchX = 0f
+        private var touchY = 0f
+        private var moved = false
+        private var dragging = false
+        private var longPressFired = false
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
+        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        private val actions = listOf(
+            "🎙️" to "Voice",
+            "🍅" to "25m",
+            "💧" to "1h",
+            "🧶" to "Play",
+            "✨" to "Agent"
+        )
+
+        private val longPressRunnable = Runnable {
+            if (dragging && !moved) {
+                longPressFired = true
+                hideDismissZone()
+                showPillQuickMenu(lp.x, lp.y + lp.height)
+            }
+        }
+
+        private fun toggleExpand() {
+            val dp = resources.displayMetrics.density
+            val screenW = resources.displayMetrics.widthPixels
+            expanded = !expanded
+            val targetW = if (expanded) (286 * dp).toInt() else (188 * dp).toInt()
+            val targetH = if (expanded) (112 * dp).toInt() else (62 * dp).toInt()
+            val centerX = lp.x + lp.width / 2
+            lp.width = targetW
+            lp.height = targetH
+            lp.x = (centerX - targetW / 2).coerceIn(6, (screenW - targetW - 6).coerceAtLeast(6))
+            runCatching { wm.updateViewLayout(this, lp) }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val dp = resources.displayMetrics.density
+            val headRoom = 22f * dp
+            val pillRect = RectF(4f * dp, headRoom, width - 4f * dp, height - 4f * dp)
+            val corner = if (expanded) 24f * dp else pillRect.height() / 2f
+
+            bgPaint.color = Color.parseColor("#EC0B101B")
+            canvas.drawRoundRect(pillRect, corner, corner, bgPaint)
+
+            borderPaint.strokeWidth = 1.5f * dp
+            borderPaint.color = when {
+                isCharging -> Color.parseColor("#00FFA3")
+                batteryLevel < 20 -> Color.parseColor("#FF4757")
+                else -> Color.parseColor("#5538BDF8")
+            }
+            canvas.drawRoundRect(pillRect, corner, corner, borderPaint)
+
+            // Peeking hero pet over top-left of Dynamic Island
+            val petId = PetConfig.getSelectedPet(context)
+            val bmp = PetSpriteBank.loadSprite(context, petId)
+            val petSz = 38f * dp
+            val petCx = pillRect.left + 26f * dp
+            val petCy = headRoom + 6f * dp + sin(animPhase.toDouble()).toFloat() * 1.6f * dp
+            if (bmp != null) {
+                val dst = RectF(petCx - petSz / 2f, petCy - petSz / 2f, petCx + petSz / 2f, petCy + petSz / 2f)
+                canvas.drawBitmap(bmp, null, dst, bmpPaint)
+            } else {
+                val mood = PetCanvasRenderer.moodFor(batteryLevel, isCharging, PetConfig.getActiveMoodOverride(context))
+                PetCanvasRenderer.drawMascot(canvas, petCx, petCy, petSz * 0.85f, PetConfig.byId(petId), mood, animPhase, showFx = false)
+            }
+
+            // Status line inside top row
+            val now = System.currentTimeMillis()
+            val pomoEnd = PetConfig.getPomodoroEnd(context)
+            val remCount = PetConfig.getReminders(context).size
+            val statusText = when {
+                pomoEnd > now -> {
+                    val sec = (pomoEnd - now) / 1000L
+                    "🍅 ${sec / 60}:${String.format("%02d", sec % 60)} • $batteryLevel%"
+                }
+                remCount > 0 -> "$batteryLevel% • ⏰ $remCount"
+                isCharging -> "$batteryLevel% ⚡ Charging"
+                else -> "$batteryLevel% • Lv.${PetConfig.getLevel(context)}"
+            }
+            textPaint.color = if (batteryLevel < 20 && !isCharging) Color.parseColor("#FF6B6B") else Color.parseColor("#F8FAFC")
+            textPaint.textSize = 12.5f * dp
+            textPaint.textAlign = Paint.Align.LEFT
+            val topRowCy = headRoom + 18f * dp
+            val fm = textPaint.fontMetrics
+            canvas.drawText(statusText, pillRect.left + 50f * dp, topRowCy - (fm.ascent + fm.descent) / 2f, textPaint)
+
+            // Expand chevron indicator
+            subPaint.color = Color.parseColor("#94A3B8")
+            subPaint.textSize = 11f * dp
+            subPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(if (expanded) "▲" else "▼", pillRect.right - 14f * dp, topRowCy + 4f * dp, subPaint)
+
+            // Expanded 5-action Mini Control Center row
+            if (expanded) {
+                val btnTop = headRoom + 38f * dp
+                val btnBottom = pillRect.bottom - 10f * dp
+                val availW = pillRect.width() - 20f * dp
+                val gap = 6f * dp
+                val eachW = (availW - gap * (actions.size - 1)) / actions.size
+                for (i in actions.indices) {
+                    val bx = pillRect.left + 10f * dp + i * (eachW + gap)
+                    val br = RectF(bx, btnTop, bx + eachW, btnBottom)
+                    btnPaint.color = if (i == 0) Color.parseColor("#2400FFA3") else Color.parseColor("#1E293B")
+                    canvas.drawRoundRect(br, 12f * dp, 12f * dp, btnPaint)
+
+                    textPaint.textAlign = Paint.Align.CENTER
+                    textPaint.textSize = 14f * dp
+                    textPaint.color = Color.WHITE
+                    canvas.drawText(actions[i].first, br.centerX(), br.centerY() - 2f * dp, textPaint)
+
+                    subPaint.textAlign = Paint.Align.CENTER
+                    subPaint.textSize = 9.5f * dp
+                    subPaint.color = Color.parseColor("#CBD5E1")
+                    canvas.drawText(actions[i].second, br.centerX(), br.bottom - 6f * dp, subPaint)
+                }
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val dp = resources.displayMetrics.density
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = true; moved = false; longPressFired = false
+                    startX = lp.x; startY = lp.y
+                    touchX = event.rawX; touchY = event.rawY
+                    handler.removeCallbacks(longPressRunnable)
+                    handler.postDelayed(longPressRunnable, 520L)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 10 || abs(dy) > 10) {
+                        if (!moved) showDismissZone()
+                        moved = true
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    if (moved && !longPressFired && !PetConfig.isPillLocked(context)) {
+                        val screenW = resources.displayMetrics.widthPixels
+                        val screenH = resources.displayMetrics.heightPixels
+                        lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
+                        lp.y = (startY + dy).coerceIn(minIslandY, (screenH - lp.height - 40).coerceAtLeast(minIslandY))
+                        runCatching { wm.updateViewLayout(this, lp) }
+                        dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    handler.removeCallbacks(longPressRunnable)
+                    val dropClose = moved && isOverDismissZone(event.rawX, event.rawY)
+                    hideDismissZone()
+                    if (dropClose) {
+                        closeBatteryPillOnly()
+                        return true
+                    }
+                    if (moved) {
+                        PetConfig.setBarPosX(context, lp.x)
+                        PetConfig.setBarPosY(context, lp.y)
+                        return true
+                    }
+                    if (!longPressFired) {
+                        val headRoom = 22f * dp
+                        if (expanded && event.y >= headRoom + 34f * dp) {
+                            val pillLeft = 14f * dp
+                            val availW = (width - 28f * dp).coerceAtLeast(1f)
+                            val idx = (((event.x - pillLeft) / availW) * actions.size).toInt().coerceIn(0, actions.lastIndex)
+                            toggleExpand()
+                            when (idx) {
+                                0 -> launchVoiceAgent()
+                                1 -> {
+                                    PetConfig.setPomodoroEnd(context, System.currentTimeMillis() + 25 * 60_000L)
+                                    triggerReaction("25m Focus started! 🍅", 3200L)
+                                }
+                                2 -> {
+                                    val res = SmartAgentEngine.execute(context, "water every 1 hour")
+                                    triggerReaction(res.petBubble, 3200L)
+                                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                }
+                                3 -> spawnYarnBall()
+                                4 -> showCompanionSheet(lp.x, lp.y + lp.height)
+                            }
+                        } else {
+                            toggleExpand()
+                        }
+                    }
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+
+    inner class RadialWheelView(
+        ctx: Context,
+        private val anchorX: Int,
+        private val anchorY: Int
+    ) : View(ctx) {
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+            color = Color.WHITE
+        }
+
+        private val items = listOf(
+            Triple("🍅", "Focus", Color.parseColor("#10B981")),
+            Triple("✨", "Agent", Color.parseColor("#8B5CF6")),
+            Triple("🧶", "Play", Color.parseColor("#EC4899")),
+            Triple("⚙️", "Menu", Color.parseColor("#38BDF8")),
+            Triple("🎙️", "Voice", Color.parseColor("#00FFA3"))
+        )
+
+        private fun orbCenters(): List<Pair<Float, Float>> {
+            val dp = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = 84f * dp
+            return items.indices.map { i ->
+                val angle = Math.toRadians((-90.0 + i * 72.0))
+                (cx + cos(angle).toFloat() * r) to (cy + sin(angle).toFloat() * r)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val dp = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+
+            ringPaint.color = Color.parseColor("#5500FFA3")
+            ringPaint.strokeWidth = 2f * dp
+            canvas.drawCircle(cx, cy, 84f * dp, ringPaint)
+
+            val centers = orbCenters()
+            val orbR = 28f * dp
+            for (i in items.indices) {
+                val (ox, oy) = centers[i]
+                val (emoji, label, accent) = items[i]
+                orbPaint.color = Color.parseColor("#EA0B101B")
+                canvas.drawCircle(ox, oy, orbR, orbPaint)
+
+                strokePaint.color = accent
+                strokePaint.strokeWidth = 2.2f * dp
+                canvas.drawCircle(ox, oy, orbR, strokePaint)
+
+                iconPaint.textSize = 18f * dp
+                canvas.drawText(emoji, ox, oy + 2f * dp, iconPaint)
+
+                labelPaint.textSize = 9.5f * dp
+                canvas.drawText(label, ox, oy + 16f * dp, labelPaint)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                dismissQuickMenu()
+                return true
+            }
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                val dp = resources.displayMetrics.density
+                val centers = orbCenters()
+                var hit = -1
+                for (i in centers.indices) {
+                    val d = hypot((event.x - centers[i].first).toDouble(), (event.y - centers[i].second).toDouble()).toFloat()
+                    if (d <= 36f * dp) { hit = i; break }
+                }
+                dismissQuickMenu()
+                when (hit) {
+                    0 -> {
+                        PetConfig.setPomodoroEnd(context, System.currentTimeMillis() + 25 * 60_000L)
+                        triggerReaction("25m Focus started! 🍅", 3200L)
+                    }
+                    1 -> showCompanionSheet(anchorX, anchorY)
+                    2 -> spawnYarnBall()
+                    3 -> showQuickMenu(anchorX, anchorY)
+                    4 -> launchVoiceAgent()
+                }
+                return true
+            }
+            return true
+        }
+    }
+
+    inner class YarnBallView(ctx: Context, private val lp: WindowManager.LayoutParams) : View(ctx) {
+        private var vx = if (Random.nextBoolean()) 9.5f else -9.5f
+        private var vy = 4.5f
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ballPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        fun stepBall() {
+            val screenW = resources.displayMetrics.widthPixels
+            val screenH = resources.displayMetrics.heightPixels
+            val maxX = (screenW - lp.width).coerceAtLeast(0)
+            val maxY = (screenH - lp.height - 90).coerceAtLeast(90)
+            vy += 0.65f
+            var nx = lp.x + vx.toInt()
+            var ny = lp.y + vy.toInt()
+            if (nx <= 0) { nx = 0; vx = abs(vx) * 0.92f }
+            else if (nx >= maxX) { nx = maxX; vx = -abs(vx) * 0.92f }
+            if (ny <= 80) { ny = 80; vy = abs(vy) * 0.8f }
+            else if (ny >= maxY) { ny = maxY; vy = -abs(vy) * 0.82f; if (abs(vy) < 4f) vy = -11f }
+            lp.x = nx
+            lp.y = ny
+            yarnCenterX = lp.x + lp.width / 2f
+            yarnCenterY = lp.y + lp.height / 2f
+            runCatching { wm.updateViewLayout(this, lp) }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val dp = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = width * 0.34f
+            glowPaint.color = Color.parseColor("#5500FFA3")
+            canvas.drawCircle(cx, cy, r * 1.38f, glowPaint)
+            ballPaint.color = Color.parseColor("#00FFA3")
+            canvas.drawCircle(cx, cy, r, ballPaint)
+            linePaint.color = Color.parseColor("#065F46")
+            linePaint.strokeWidth = 2f * dp
+            canvas.drawArc(RectF(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f), 20f, 140f, false, linePaint)
+            canvas.drawArc(RectF(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f), 200f, 130f, false, linePaint)
+        }
+    }
+
 }

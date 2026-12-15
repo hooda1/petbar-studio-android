@@ -1,5 +1,6 @@
 package com.bharatapplabs.petbar
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -44,6 +45,179 @@ object PetCanvasRenderer {
             level >= 11 -> "LOW"
             else -> "PANIC"
         }
+    }
+
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    fun drawIllustratedPet(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        bitmap: Bitmap,
+        mood: String,
+        phase: Float,
+        showFx: Boolean = true,
+        loveProgress: Float = 0f,
+        speech: String? = null,
+        hat: String = "NONE",
+        spinDeg: Float = 0f,
+        facingLeft: Boolean = false,
+        evolutionStage: Int = 1,
+        climbingEdge: Int = 0
+    ) {
+        val bounceAmp = when (mood) {
+            "CHARGING" -> size * 0.055f
+            "TIRED" -> size * 0.018f
+            else -> size * 0.042f
+        }
+        val speedMul = when (mood) {
+            "CHARGING" -> 1.45f
+            "TIRED" -> 0.55f
+            else -> 1.05f
+        }
+        val loveHop = if (loveProgress > 0f) -abs(sin(loveProgress * Math.PI * 2.0)).toFloat() * size * 0.14f else 0f
+        val bounce = sin((phase * speedMul).toDouble()).toFloat() * bounceAmp + loveHop
+        val shake = if (mood == "PANIC") sin((phase * 5.4f).toDouble()).toFloat() * (size * 0.045f) else 0f
+        val squash = 1f + sin((phase * speedMul * 2f).toDouble()).toFloat() * 0.035f
+        val r = size * 0.44f
+
+        canvas.save()
+        canvas.translate(cx + shake, cy + bounce)
+        if (climbingEdge == -1) canvas.rotate(18f)
+        else if (climbingEdge == 1) canvas.rotate(-18f)
+        if (spinDeg != 0f) canvas.rotate(spinDeg)
+
+        // Stage 3 Mythic Aura or Charging/Panic Aura
+        if (showFx && evolutionStage >= 3) {
+            val pulse = 0.72f + 0.28f * sin((phase * 1.8f).toDouble()).toFloat()
+            fillPaint.color = Color.parseColor("#A855F7")
+            fillPaint.alpha = (70 * pulse).toInt()
+            canvas.drawCircle(0f, 0f, r * 1.18f, fillPaint)
+            fillPaint.alpha = 255
+        }
+        if (showFx && mood == "CHARGING") {
+            val pulse = 0.7f + 0.3f * sin((phase * 2.3f).toDouble()).toFloat()
+            fillPaint.color = Color.parseColor("#00FFA3")
+            fillPaint.alpha = (85 * pulse).toInt()
+            canvas.drawCircle(0f, 0f, r * 1.16f, fillPaint)
+            fillPaint.alpha = 255
+        } else if (showFx && (mood == "PANIC" || mood == "LOW")) {
+            val pulse = 0.6f + 0.4f * abs(sin((phase * 3.0f).toDouble()).toFloat())
+            fillPaint.color = Color.parseColor("#FF5252")
+            fillPaint.alpha = (90 * pulse).toInt()
+            canvas.drawCircle(0f, 0f, r * 1.14f, fillPaint)
+            fillPaint.alpha = 255
+        }
+
+        // Draw crisp full-body illustrated sprite with subtle squash/stretch + direction flip
+        canvas.save()
+        val dirScale = if (facingLeft) -1f else 1f
+        canvas.scale(dirScale * (2f - squash), squash)
+        val half = size * 0.48f
+        val dst = RectF(-half, -half, half, half)
+        canvas.drawBitmap(bitmap, null, dst, bmpPaint)
+        canvas.restore()
+
+        // Optional Hat or Stage 3 Mythic Crown on top of sprite
+        val effectiveHat = if (hat == "NONE" && evolutionStage >= 3) "CROWN" else hat
+        if (effectiveHat != "NONE" && size >= 46f) {
+            strokePaint.strokeWidth = maxOf(2.2f, size * 0.036f)
+            when (effectiveHat) {
+                "CROWN" -> {
+                    fillPaint.color = Color.parseColor("#FACC15")
+                    val cr = Path().apply {
+                        moveTo(-r * 0.36f, -r * 0.72f)
+                        lineTo(-r * 0.40f, -r * 1.14f)
+                        lineTo(-r * 0.14f, -r * 0.92f)
+                        lineTo(0f, -r * 1.22f)
+                        lineTo(r * 0.14f, -r * 0.92f)
+                        lineTo(r * 0.40f, -r * 1.14f)
+                        lineTo(r * 0.36f, -r * 0.72f)
+                        close()
+                    }
+                    canvas.drawPath(cr, fillPaint)
+                    canvas.drawPath(cr, strokePaint)
+                }
+                "HALO" -> {
+                    val prevC = strokePaint.color
+                    strokePaint.color = Color.parseColor("#FDE047")
+                    canvas.drawOval(RectF(-r * 0.46f, -r * 1.16f, r * 0.46f, -r * 0.92f), strokePaint)
+                    strokePaint.color = prevC
+                }
+                "PARTY" -> {
+                    fillPaint.color = Color.parseColor("#F43F5E")
+                    val ph = Path().apply {
+                        moveTo(-r * 0.28f, -r * 0.74f)
+                        lineTo(0f, -r * 1.32f)
+                        lineTo(r * 0.28f, -r * 0.74f)
+                        close()
+                    }
+                    canvas.drawPath(ph, fillPaint)
+                    canvas.drawPath(ph, strokePaint)
+                    fillPaint.color = Color.parseColor("#FDE047")
+                    canvas.drawCircle(0f, -r * 1.34f, r * 0.10f, fillPaint)
+                }
+            }
+        }
+
+        // Mood FX Badges
+        if (showFx) {
+            when {
+                loveProgress > 0f -> {
+                    val rise = (1f - loveProgress) * r * 0.85f
+                    fxTextPaint.textSize = r * 0.48f
+                    fxTextPaint.color = Color.parseColor("#FF4D88")
+                    fxTextPaint.alpha = (255 * loveProgress.coerceIn(0f, 1f)).toInt()
+                    canvas.drawText("♥", -r * 0.55f, -r * 0.75f - rise, fxTextPaint)
+                    canvas.drawText("♥", r * 0.58f, -r * 0.55f - rise * 1.15f, fxTextPaint)
+                    fxTextPaint.alpha = 255
+                }
+                mood == "CHARGING" -> {
+                    val bob = sin((phase * 2.6f).toDouble()).toFloat() * r * 0.10f
+                    val bx = r * 0.76f
+                    val by = -r * 0.62f + bob
+                    fillPaint.color = Color.parseColor("#181E2C")
+                    canvas.drawCircle(bx, by, r * 0.28f, fillPaint)
+                    fxTextPaint.textSize = r * 0.40f
+                    fxTextPaint.color = Color.parseColor("#FFE047")
+                    canvas.drawText("⚡", bx, by + r * 0.14f, fxTextPaint)
+                }
+                mood == "TIRED" -> {
+                    val drift = ((phase * 0.35f) % 1.0f)
+                    fxTextPaint.color = Color.parseColor("#60A5FA")
+                    fxTextPaint.textSize = r * 0.34f
+                    fxTextPaint.alpha = ((1f - drift) * 230).toInt().coerceIn(40, 230)
+                    canvas.drawText("zZ", r * 0.70f + drift * r * 0.20f, -r * 0.55f - drift * r * 0.40f, fxTextPaint)
+                    fxTextPaint.alpha = 255
+                }
+                mood == "PANIC" || mood == "LOW" -> {
+                    fxTextPaint.textSize = r * 0.44f
+                    fxTextPaint.color = Color.parseColor("#FF4D4F")
+                    canvas.drawText("!", -r * 0.76f, -r * 0.55f, fxTextPaint)
+                }
+            }
+        }
+
+        // Speech Bubble
+        if (!speech.isNullOrEmpty() && size >= 54f) {
+            if (spinDeg != 0f) canvas.rotate(-spinDeg)
+            if (climbingEdge == -1) canvas.rotate(-18f)
+            else if (climbingEdge == 1) canvas.rotate(18f)
+            bubbleTextPaint.textSize = maxOf(19f, size * 0.135f)
+            val tw = bubbleTextPaint.measureText(speech)
+            val padX = size * 0.11f
+            val bh = bubbleTextPaint.textSize * 1.75f
+            val bw = tw + padX * 2f
+            val by = -r * 1.24f - bh * 0.5f
+            val brect = RectF(-bw / 2f, by - bh / 2f, bw / 2f, by + bh / 2f)
+            bubbleBorderPaint.strokeWidth = maxOf(2f, size * 0.022f)
+            canvas.drawRoundRect(brect, bh / 2f, bh / 2f, bubbleBgPaint)
+            canvas.drawRoundRect(brect, bh / 2f, bh / 2f, bubbleBorderPaint)
+            canvas.drawText(speech, 0f, by + bubbleTextPaint.textSize * 0.36f, bubbleTextPaint)
+        }
+
+        canvas.restore()
     }
 
     fun drawMascot(

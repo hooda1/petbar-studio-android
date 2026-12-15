@@ -332,4 +332,93 @@ object PetConfig {
         if (nv) addXp(ctx, 15)
         return nv
     }
+
+    // PetBar Studio 2.0: Full-Width Status Bar + Dynamic Pet Island + Presets + Evolution
+    val STATUS_GRADIENTS = listOf(
+        Triple("MINT_BREEZE", "Mint Breeze", intArrayOf(Color.parseColor("#00FFA3"), Color.parseColor("#38BDF8"))),
+        Triple("CYBER_AURORA", "Cyber Aurora", intArrayOf(Color.parseColor("#7C3AED"), Color.parseColor("#06B6D4"))),
+        Triple("SUNSET_PASTEL", "Sunset Pastel", intArrayOf(Color.parseColor("#FBCFE8"), Color.parseColor("#FDE68A"))),
+        Triple("DEEP_VELVET", "Deep Velvet", intArrayOf(Color.parseColor("#1E1B4B"), Color.parseColor("#4C1D95"))),
+        Triple("NEON_CANDY", "Neon Candy", intArrayOf(Color.parseColor("#F472B6"), Color.parseColor("#38BDF8"))),
+        Triple("PURE_AMOLED", "Pure AMOLED", intArrayOf(Color.parseColor("#05070D"), Color.parseColor("#111827")))
+    )
+
+    fun gradientColors(id: String): IntArray =
+        STATUS_GRADIENTS.firstOrNull { it.first == id }?.third ?: STATUS_GRADIENTS[0].third
+
+    fun isLightGradient(id: String): Boolean = id == "SUNSET_PASTEL" || id == "MINT_BREEZE"
+
+    fun isFullStatusBar(ctx: Context): Boolean = sp(ctx).getBoolean("full_status_bar", true)
+    fun setFullStatusBar(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("full_status_bar", v).apply() }
+
+    fun isDynamicIsland(ctx: Context): Boolean = sp(ctx).getBoolean("dynamic_island", true)
+    fun setDynamicIsland(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("dynamic_island", v).apply() }
+
+    fun getStatusBarGradient(ctx: Context): String = sp(ctx).getString("sb_gradient", "CYBER_AURORA") ?: "CYBER_AURORA"
+    fun setStatusBarGradient(ctx: Context, id: String) { sp(ctx).edit().putString("sb_gradient", id).apply() }
+
+    fun getStatusBarHeightDp(ctx: Context): Int = sp(ctx).getInt("sb_height_dp", 30).coerceIn(24, 44)
+    fun setStatusBarHeightDp(ctx: Context, v: Int) { sp(ctx).edit().putInt("sb_height_dp", v.coerceIn(24, 44)).apply() }
+
+    fun getStatusBarMarginDp(ctx: Context): Int = sp(ctx).getInt("sb_margin_dp", 8).coerceIn(0, 24)
+    fun setStatusBarMarginDp(ctx: Context, v: Int) { sp(ctx).edit().putInt("sb_margin_dp", v.coerceIn(0, 24)).apply() }
+
+    fun isStatusBarRounded(ctx: Context): Boolean = sp(ctx).getBoolean("sb_rounded", true)
+    fun setStatusBarRounded(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("sb_rounded", v).apply() }
+
+    fun getEvolutionStage(ctx: Context): Int {
+        val lv = getLevel(ctx)
+        return when {
+            lv >= 12 -> 3
+            lv >= 5 -> 2
+            else -> 1
+        }
+    }
+
+    fun getEvolutionTitle(ctx: Context): String = when (getEvolutionStage(ctx)) {
+        3 -> "Stage 3 • Mythic Legend"
+        2 -> "Stage 2 • Studio Pro"
+        else -> "Stage 1 • Baby Sprout"
+    }
+
+    fun applyThemePreset(ctx: Context, presetId: String) {
+        when (presetId) {
+            "PASTEL_KAWAII" -> {
+                setStatusBarGradient(ctx, "SUNSET_PASTEL")
+                setPillTheme(ctx, "PINK")
+                setSelectedPet(ctx, "chibi_bunny")
+                setHat(ctx, "NONE")
+                setFullStatusBar(ctx, true)
+                setDynamicIsland(ctx, true)
+                setStatusBarRounded(ctx, true)
+            }
+            "CYBER_AMOLED" -> {
+                setStatusBarGradient(ctx, "CYBER_AURORA")
+                setPillTheme(ctx, "AMOLED")
+                setSelectedPet(ctx, "pixel_dragon")
+                setHat(ctx, "SHADES")
+                setFullStatusBar(ctx, true)
+                setDynamicIsland(ctx, true)
+                setStatusBarRounded(ctx, true)
+            }
+            "GLASS_FROST" -> {
+                setStatusBarGradient(ctx, "MINT_BREEZE")
+                setPillTheme(ctx, "FROST")
+                setSelectedPet(ctx, "blue_cat")
+                setHat(ctx, "HEADPHONES")
+                setFullStatusBar(ctx, true)
+                setDynamicIsland(ctx, true)
+                setStatusBarRounded(ctx, true)
+            }
+            "COZY_STUDY" -> {
+                setStatusBarGradient(ctx, "DEEP_VELVET")
+                setPillTheme(ctx, "MIDNIGHT")
+                setSelectedPet(ctx, "panda_bean")
+                setHat(ctx, "HALO")
+                setFullStatusBar(ctx, true)
+                setDynamicIsland(ctx, true)
+                setStatusBarRounded(ctx, false)
+            }
+        }
+    }
 }

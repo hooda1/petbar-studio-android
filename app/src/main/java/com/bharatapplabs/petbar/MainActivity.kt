@@ -1,504 +1,924 @@
 package com.bharatapplabs.petbar
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.GridLayout
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var toggleBtn: Button
-    private lateinit var batteryHealthTv: TextView
-    private val petCards = mutableMapOf<String, LinearLayout>()
-    private val moodBtns = mutableMapOf<String, Button>()
-    private val hatBtns = mutableMapOf<String, Button>()
-    private val themeBtns = mutableMapOf<String, Button>()
-    private val ageBtns = mutableMapOf<String, Button>()
-    private val freqBtns = mutableMapOf<Int, Button>()
-    private val interestBtns = mutableMapOf<String, Button>()
-    private val partyBtns = mutableMapOf<Int, Button>()
-    private val alarmBtns = mutableMapOf<Int, Button>()
-    private val trollBtns = mutableMapOf<Int, Button>()
+    private var activeTab = 0
+    private lateinit var contentHolder: FrameLayout
+    private lateinit var navRow: LinearLayout
+    private var previewView: StudioPreviewView? = null
+
+    private val colBg = Color.parseColor("#0B101B")
+    private val colCard = Color.parseColor("#141B2D")
+    private val colCardStroke = Color.parseColor("#243047")
+    private val colMint = Color.parseColor("#00FFA3")
+    private val colViolet = Color.parseColor("#8B5CF6")
+    private val colSky = Color.parseColor("#38BDF8")
+    private val colRose = Color.parseColor("#F43F5E")
+    private val colText = Color.parseColor("#F8FAFC")
+    private val colSub = Color.parseColor("#94A3B8")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+        window.statusBarColor = colBg
+        window.navigationBarColor = colBg
+        supportActionBar?.hide()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
         }
-        buildUi()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colBg)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        contentHolder = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        root.addView(contentHolder)
+
+        navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#0F1626"))
+            setPadding(dp(8), dp(8), dp(8), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(navRow)
+
+        setContentView(root)
+        renderAll()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshButtonState()
-        refreshBatteryCard()
+        renderAll()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun cardBg(fillHex: String, strokeHex: String, radiusDp: Int = 18, strokeDp: Int = 1): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(Color.parseColor(fillHex))
+    private fun cardBg(fill: Int = colCard, stroke: Int = colCardStroke, radiusDp: Int = 18): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(fill)
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(strokeDp), Color.parseColor(strokeHex))
+            setStroke(dp(1), stroke)
         }
+    }
 
-    private fun buildUi() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#FFF8FC")) }
-        val root = LinearLayout(this).apply {
+    private fun makeCard(): LinearLayout {
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(36))
+            background = cardBg()
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
         }
-
-        root.addView(TextView(this).apply {
-            text = "PetBar Studio v${BuildConfig.VERSION_NAME}"
-            textSize = 26f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#181C2E"))
-        })
-        root.addView(TextView(this).apply {
-            text = "100% Free & Offline • Drag Pill or Pet • Pinch 2 Fingers to Resize"
-            textSize = 12.5f; setTextColor(Color.parseColor("#0D9488"))
-            setTypeface(null, Typeface.BOLD); setPadding(0, dp(2), 0, dp(10))
-        })
-
-        batteryHealthTv = TextView(this).apply {
-            textSize = 13f; setTextColor(Color.parseColor("#1E293B"))
-            background = cardBg("#EFFDF8", "#99F6E4", 14, 1); setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
-        root.addView(batteryHealthTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-        toggleBtn = Button(this).apply {
-            textSize = 15.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setOnClickListener {
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    showTrustPermissionGuide(); return@setOnClickListener
-                }
-                if (PetOverlayService.isRunning) {
-                    stopService(Intent(this@MainActivity, PetOverlayService::class.java))
-                } else {
-                    PetConfig.setShowBatteryPill(this@MainActivity, true)
-                    PetConfig.setShowFloatingPet(this@MainActivity, true)
-                    ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, PetOverlayService::class.java))
-                }
-                window.decorView.postDelayed({ refreshButtonState() }, 250)
-            }
-        }
-        root.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-        // Quick Gestures Tip Banner
-        root.addView(TextView(this).apply {
-            text = "Gestures:  Drag to ✕ = Close item  •  Pinch 2 fingers = Resize  •  Hold = Quick Menu  •  Tap = ♥  •  Double-Tap = Temp"
-            textSize = 11.5f; setTextColor(Color.parseColor("#475569"))
-            background = cardBg("#F1F5F9", "#CBD5E1", 12, 1); setPadding(dp(12), dp(8), dp(12), dp(8))
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-
-        // Live Mood Tester
-        root.addView(sectionHeader("Test Live Pet Expressions (10s Preview):"))
-        val moodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((code, label) in listOf("" to "Auto", "CHARGING" to "⚡Charge", "HAPPY" to "😊Happy", "TIRED" to "😴Tired", "PANIC" to "🪫1%")) {
-            val b = Button(this).apply {
-                text = label; textSize = 11f; isAllCaps = false; setPadding(dp(4), dp(6), dp(4), dp(6))
-                setOnClickListener { PetConfig.setMoodOverrideTimed(this@MainActivity, code, 10_000L); highlightMoodButtons(); refreshOverlay(); if (code.isNotEmpty()) Toast.makeText(this@MainActivity, "10s live preview (auto-returns to real battery)", Toast.LENGTH_SHORT).show() }
-            }
-            moodBtns[code] = b
-            moodRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), dp(12)) })
-        }
-        root.addView(moodRow); highlightMoodButtons()
-
-        // Battery Pill Themes (6 Styles!)
-        root.addView(sectionHeader("Floating Battery Pill Theme:"))
-        val themeGrid = GridLayout(this).apply { columnCount = 3 }
-        for ((id, label) in PetConfig.PILL_THEMES) {
-            val b = Button(this).apply {
-                text = label; textSize = 11.5f; isAllCaps = false
-                setOnClickListener { PetConfig.setPillTheme(this@MainActivity, id); highlightThemeButtons(); refreshOverlay() }
-            }
-            themeBtns[id] = b
-            themeGrid.addView(b, GridLayout.LayoutParams().apply {
-                width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3))
-            })
-        }
-        root.addView(themeGrid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        highlightThemeButtons()
-
-        // Wearable Hats
-        root.addView(sectionHeader("Pet Accessories & Hats (All Free):"))
-        val hatGrid = GridLayout(this).apply { columnCount = 3 }
-        for ((id, label) in PetConfig.HATS) {
-            val b = Button(this).apply {
-                text = label; textSize = 11.5f; isAllCaps = false
-                setOnClickListener { PetConfig.setHat(this@MainActivity, id); highlightHatButtons(); refreshOverlay() }
-            }
-            hatBtns[id] = b
-            hatGrid.addView(b, GridLayout.LayoutParams().apply {
-                width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3))
-            })
-        }
-        root.addView(hatGrid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        highlightHatButtons()
-
-        // Companion Personality Card
-        val compCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1); setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        compCard.addView(sectionHeader("Companion Personality & Age Vibe:"))
-        val ageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((code, label) in PetConfig.AGE_MODES) {
-            val b = Button(this).apply {
-                text = label; textSize = 11f; isAllCaps = false; setPadding(dp(4), dp(6), dp(4), dp(6))
-                setOnClickListener { PetConfig.setAgeMode(this@MainActivity, code); highlightAgeButtons() }
-            }
-            ageBtns[code] = b
-            ageRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), dp(8)) })
-        }
-        compCard.addView(ageRow); highlightAgeButtons()
-
-        compCard.addView(sectionHeader("Your Interests (Tailors Pet Check-Ins — 100% Private):"))
-        val intGrid = GridLayout(this).apply { columnCount = 4 }
-        for (item in PetConfig.INTEREST_OPTIONS) {
-            val b = Button(this).apply {
-                text = item; textSize = 10f; isAllCaps = false; setPadding(dp(2), dp(4), dp(2), dp(4))
-                setOnClickListener { PetConfig.toggleInterest(this@MainActivity, item); highlightInterestButtons() }
-            }
-            interestBtns[item] = b
-            intGrid.addView(b, GridLayout.LayoutParams().apply {
-                width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(2), dp(2), dp(2), dp(2))
-            })
-        }
-        compCard.addView(intGrid); highlightInterestButtons()
-
-        compCard.addView(sectionHeader("Helpful Check-In Pop-Ups (Never Intrusive):"))
-        val freqRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((code, label) in listOf(0 to "Off (Quiet)", 1 to "Gentle", 2 to "Playful")) {
-            val b = Button(this).apply {
-                text = label; textSize = 11.5f; isAllCaps = false
-                setOnClickListener { PetConfig.setCompanionFreq(this@MainActivity, code); highlightFreqButtons() }
-            }
-            freqBtns[code] = b
-            freqRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(4)) })
-        }
-        compCard.addView(freqRow); highlightFreqButtons()
-        root.addView(compCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-
-        // Size & Opacity Sliders Card
-        val sliderCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBg("#FFFFFF", "#E2E8F0", 16, 1); setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        addSlider(sliderCard, "Floating Pet Size (or pinch 2 fingers)", 48, 160, PetConfig.getPetSizeDp(this), "dp") { PetConfig.setPetSizeDp(this, it); refreshOverlay() }
-        addSlider(sliderCard, "Battery Pill Size (or pinch 2 fingers)", 70, 160, PetConfig.getBarScalePct(this), "%") { PetConfig.setBarScalePct(this, it); refreshOverlay() }
-        addSlider(sliderCard, "Overlay Opacity (Transparency)", 40, 100, PetConfig.getOverlayAlphaPct(this), "%") { PetConfig.setOverlayAlphaPct(this, it); refreshOverlay() }
-        sliderCard.addView(Button(this).apply {
-            text = "Reset Battery Pill to Safe Position"
-            textSize = 11.5f; isAllCaps = false; setTextColor(Color.parseColor("#0F172A"))
-            background = cardBg("#E2E8F0", "#CBD5E1", 10, 1)
-            setOnClickListener {
-                PetConfig.setBarPosX(this@MainActivity, -1)
-                PetConfig.setBarPosY(this@MainActivity, -9999)
-                PetConfig.setPillLocked(this@MainActivity, false)
-                refreshOverlay()
-                Toast.makeText(this@MainActivity, "Battery pill centered below status bar!", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        root.addView(sliderCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-
-        // Multi-Pet Party Mode
-        root.addView(sectionHeader("Multi-Pet Party Mode (1–4 Pets on Screen):"))
-        val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (cnt in 1..4) {
-            val b = Button(this).apply {
-                text = if (cnt == 1) "1 Pet" else "$cnt Pets"; textSize = 12f; isAllCaps = false
-                setOnClickListener { PetConfig.setPetCount(this@MainActivity, cnt); highlightPartyButtons(); refreshOverlay() }
-            }
-            partyBtns[cnt] = b
-            partyRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
-        }
-        root.addView(partyRow); highlightPartyButtons()
-
-        // Charge Alarm & Prank
-        root.addView(sectionHeader("Battery Health Charge Alarm:"))
-        val alarmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((target, label) in listOf(0 to "Off", 80 to "80% Longevity", 100 to "100% Full")) {
-            val b = Button(this).apply {
-                text = label; textSize = 12f; isAllCaps = false
-                setOnClickListener { PetConfig.setChargeAlarmTarget(this@MainActivity, target); highlightAlarmButtons() }
-            }
-            alarmBtns[target] = b
-            alarmRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
-        }
-        root.addView(alarmRow); highlightAlarmButtons()
-
-        root.addView(sectionHeader("Fun Battery Prank Display (Visual Only):"))
-        val trollRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((mode, label) in listOf(0 to "Real %", 1 to "Fake 1% 😈", 999 to "Fake 999% ⚡")) {
-            val b = Button(this).apply {
-                text = label; textSize = 11.5f; isAllCaps = false
-                setOnClickListener { PetConfig.setTrollMode(this@MainActivity, mode); highlightTrollButtons(); refreshOverlay() }
-            }
-            trollBtns[mode] = b
-            trollRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(12)) })
-        }
-        root.addView(trollRow); highlightTrollButtons()
-
-        // Smart Toggles
-        val toggles = listOf(
-            Triple("Show Floating Emoji Battery Pill", PetConfig.isShowBatteryPill(this), { v: Boolean -> PetConfig.setShowBatteryPill(this, v) }),
-            Triple("Lock Battery Pill Position (Prevent Accidental Drag)", PetConfig.isPillLocked(this), { v: Boolean -> PetConfig.setPillLocked(this, v) }),
-            Triple("Show Live Temperature (°C) Inside Battery Pill", PetConfig.isPillShowTemp(this), { v: Boolean -> PetConfig.setPillShowTemp(this, v) }),
-            Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this), { v: Boolean -> PetConfig.setShowSignalPet(this, v) }),
-            Triple("Show Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
-            Triple("Autonomous Walking, Hopping & Tricks", PetConfig.isAutoWalk(this), { v: Boolean -> PetConfig.setAutoWalk(this, v) }),
-            Triple("Auto-Hide in Fullscreen Landscape (Videos & Games)", PetConfig.isAutoHideLandscape(this), { v: Boolean -> PetConfig.setAutoHideLandscape(this, v) }),
-            Triple("Ghost Mode (Touch Pass-Through for Gaming)", PetConfig.isGhostMode(this), { v: Boolean -> PetConfig.setGhostMode(this, v) }),
-            Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this), { v: Boolean -> PetConfig.setFpsSaver(this, v) })
-        )
-        for ((label, checked, setter) in toggles) {
-            root.addView(CheckBox(this).apply {
-                text = label; isChecked = checked; setTextColor(Color.parseColor("#1E293B"))
-                setOnCheckedChangeListener { _, isChecked -> setter(isChecked); refreshOverlay() }
-            })
-        }
-
-        // 18 Free Pets Grid
-        root.addView(sectionHeader("Choose Your Live Pet (All 18 Free Forever):"))
-        val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = true }
-        for (pet in PetConfig.PETS) {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(6), dp(10), dp(6), dp(10))
-                setOnClickListener {
-                    PetConfig.setSelectedPet(this@MainActivity, pet.id)
-                    highlightPetCards(); refreshOverlay()
-                    Toast.makeText(this@MainActivity, "Active pet: ${pet.name}", Toast.LENGTH_SHORT).show()
-                }
-            }
-            card.addView(PetPreviewView(this, pet), LinearLayout.LayoutParams(dp(74), dp(74)))
-            card.addView(TextView(this).apply {
-                text = pet.name; textSize = 11f; gravity = Gravity.CENTER
-                setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#1E293B"))
-            })
-            petCards[pet.id] = card
-            grid.addView(card, GridLayout.LayoutParams().apply {
-                width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(4), dp(4), dp(4), dp(4))
-            })
-        }
-        root.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
-        highlightPetCards()
-
-        root.addView(Button(this).apply {
-            text = "Share PetBar Studio With Friends (100% Free)"
-            isAllCaps = false; setTextColor(Color.WHITE); background = cardBg("#FF4D88", "#FF4D88", 12, 0)
-            setOnClickListener {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "Get 18 free animated screen pets, floating pinch-to-resize emoji battery & companion assistant with ZERO forced ads! ${PetConfig.WEB_URL}")
-                }, "Share PetBar Studio"))
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-        root.addView(Button(this).apply {
-            text = "Fix Background Freeze (Set Battery → No Restrictions)"
-            isAllCaps = false; setTextColor(Color.parseColor("#92400E")); background = cardBg("#FEF3C7", "#F59E0B", 12, 1)
-            setOnClickListener {
-                Toast.makeText(this@MainActivity, "Tap Battery → No restrictions so HyperOS/Android never freezes your pet!", Toast.LENGTH_LONG).show()
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                }
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-        root.addView(Button(this).apply {
-            text = "How Screen Overlay Works (100% Offline & Private)"
-            isAllCaps = false; setTextColor(Color.parseColor("#0F766E")); background = cardBg("#CCFBF1", "#5EEAD4", 12, 1)
-            setOnClickListener { showTrustPermissionGuide(infoOnly = true) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        scroll.addView(root)
-        setContentView(scroll)
     }
 
-    private fun sectionHeader(text: String): TextView = TextView(this).apply {
-        this.text = text; textSize = 13.5f; setTypeface(null, Typeface.BOLD)
-        setTextColor(Color.parseColor("#1E293B")); setPadding(0, dp(8), 0, dp(6))
-    }
-
-    private fun addSlider(parent: LinearLayout, label: String, minVal: Int, maxVal: Int, currentVal: Int, unit: String, onChange: (Int) -> Unit) {
-        val tv = TextView(this).apply { text = "$label: $currentVal$unit"; textSize = 12.5f; setTextColor(Color.parseColor("#334155")) }
-        val sb = SeekBar(this).apply {
-            max = maxVal - minVal; progress = (currentVal - minVal).coerceIn(0, max)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val v = minVal + progress; tv.text = "$label: $v$unit"; if (fromUser) onChange(v)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
+    private fun sectionTitle(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 14.5f
+            setTextColor(colText)
+            paint.isFakeBoldText = true
+            setPadding(0, 0, 0, dp(8))
         }
-        parent.addView(tv); parent.addView(sb)
     }
 
-    private fun showTrustPermissionGuide(infoOnly: Boolean = false) {
-        val lines = listOf(
-            "PetBar Studio needs Android's 'Display over other apps' switch so your live battery pill and screen pet stay visible.",
-            "",
-            "Quick 5-Second Setup:",
-            "1. Tap 'Open Settings' below",
-            "2. Scroll to PetBar Studio (our smiling blue cat icon)",
-            "3. Turn ON 'Allow display over other apps' & tap Back",
-            "",
-            "Privacy Promise:",
-            "• 100% offline — ZERO internet permission",
-            "• Does NOT ask for invasive Accessibility permission",
-            "• Zero forced ads — free forever"
-        )
-        val builder = AlertDialog.Builder(this).setTitle("Safe 5-Second Setup").setMessage(lines.joinToString(System.lineSeparator()))
-        if (infoOnly) builder.setPositiveButton("Got It", null)
-        else {
-            builder.setPositiveButton("Open Settings →") { _, _ ->
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    private fun subLabel(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(colSub)
+            setPadding(0, 0, 0, dp(8))
+        }
+    }
+
+    private fun pillButton(label: String, selected: Boolean, accent: Int = colMint, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            paint.isFakeBoldText = true
+            setTextColor(if (selected && accent == colMint) Color.parseColor("#06131F") else colText)
+            background = GradientDrawable().apply {
+                setColor(if (selected) accent else Color.parseColor("#1B253B"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), if (selected) accent else Color.parseColor("#2B3852"))
             }
-            builder.setNegativeButton("Cancel", null)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { onClick() }
         }
-        builder.show()
     }
 
-    private fun refreshBatteryCard() {
-        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val lvl = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: PetOverlayService.latestLevel
-        val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val pct = if (lvl >= 0 && scale > 0) (lvl * 100) / scale else PetOverlayService.latestLevel
-        val plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val tempC = (b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 300) ?: 300) / 10f
-        val status = if (plugged != 0) "⚡ Charging" else "🔋 Battery"
-        batteryHealthTv.text = "Live: $pct% ($status • ${tempC}°C)  |  Pet Lv.${PetConfig.getLevel(this)} (${PetConfig.getXp(this)} XP)"
-    }
-
-    private fun refreshButtonState() {
+    private fun refreshOverlayIfRunning() {
+        previewView?.invalidate()
         if (PetOverlayService.isRunning) {
-            toggleBtn.text = "STOP ALL PETBAR OVERLAYS"
-            toggleBtn.background = cardBg("#FF4D88", "#FF4D88", 14, 0)
+            val i = Intent(this, PetOverlayService::class.java)
+            i.action = PetOverlayService.ACTION_REFRESH
+            startService(i)
+        }
+    }
+
+    private fun startOrStopOverlays() {
+        if (PetOverlayService.isRunning) {
+            stopService(Intent(this, PetOverlayService::class.java))
+            Toast.makeText(this, "PetBar Studio overlays stopped", Toast.LENGTH_SHORT).show()
+            renderAll()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow 'Display over other apps' for PetBar Studio", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            startActivity(intent)
+            return
+        }
+        val svc = Intent(this, PetOverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(svc)
         } else {
-            toggleBtn.text = "START LIVE PETBAR COMPANION ✨"
-            toggleBtn.background = cardBg("#00C885", "#00C885", 14, 0)
+            startService(svc)
+        }
+        Toast.makeText(this, "PetBar Studio 2.0 Launched! ✨", Toast.LENGTH_SHORT).show()
+        renderAll()
+    }
+
+    private fun renderAll() {
+        renderBottomNav()
+        contentHolder.removeAllViews()
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(22))
+        }
+
+        // Top studio header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(12))
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = "PetBar Studio 2.0"
+            textSize = 21f
+            setTextColor(colText)
+            paint.isFakeBoldText = true
+        })
+        titleCol.addView(TextView(this).apply {
+            text = "v4.0 • ${PetConfig.getEvolutionTitle(this@MainActivity)} • Lv.${PetConfig.getLevel(this@MainActivity)}"
+            textSize = 11.5f
+            setTextColor(colMint)
+        })
+        header.addView(titleCol)
+        header.addView(pillButton("🎙️ Voice", true, colViolet) {
+            startActivity(Intent(this, VoiceAgentActivity::class.java))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38))
+        })
+        body.addView(header)
+
+        when (activeTab) {
+            0 -> buildStudioTab(body)
+            1 -> buildStatusBarTab(body)
+            2 -> buildPetsTab(body)
+            else -> buildAgentTab(body)
+        }
+
+        scroll.addView(body)
+        contentHolder.addView(scroll)
+    }
+
+    private fun renderBottomNav() {
+        navRow.removeAllViews()
+        val tabs = listOf("🖌️\nStudio", "🎚️\nStatus Bar", "🐾\nPets", "🤖\nAgent")
+        tabs.forEachIndexed { idx, label ->
+            val selected = idx == activeTab
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 11.5f
+                paint.isFakeBoldText = selected
+                setTextColor(if (selected) colMint else colSub)
+                background = if (selected) cardBg(Color.parseColor("#18253A"), colMint, 14) else null
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(4); marginEnd = dp(4)
+                }
+                setOnClickListener {
+                    if (activeTab != idx) {
+                        activeTab = idx
+                        renderAll()
+                    }
+                }
+            }
+            navRow.addView(btn)
         }
     }
 
-    private fun highlightPetCards() {
-        val sel = PetConfig.getSelectedPet(this)
-        for ((id, card) in petCards) card.background = if (id == sel) cardBg("#FFEBF4", "#FF4D88", 16, 2) else cardBg("#FFFFFF", "#E2E8F0", 16, 1)
-    }
-    private fun highlightMoodButtons() {
-        val cur = PetConfig.getMoodOverride(this)
-        for ((code, btn) in moodBtns) {
-            val a = code == cur
-            btn.background = if (a) cardBg("#181C2E", "#00FFA3", 10, 2) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+    private fun buildStudioTab(body: LinearLayout) {
+        // Live Interactive Status Bar + Dynamic Island + Pet Preview
+        val previewCard = makeCard()
+        previewCard.addView(sectionTitle("Live Studio Preview"))
+        val pv = StudioPreviewView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(128))
         }
-    }
-    private fun highlightThemeButtons() {
-        val cur = PetConfig.getPillTheme(this)
-        for ((id, btn) in themeBtns) {
-            val a = id == cur
-            btn.background = if (a) cardBg("#0F172A", "#00FFA3", 10, 2) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        previewView = pv
+        previewCard.addView(pv)
+        body.addView(previewCard)
+
+        // Master Launch / Stop Button
+        val running = PetOverlayService.isRunning
+        val masterBtn = Button(this).apply {
+            text = if (running) "🛑  STOP PETBAR STUDIO OVERLAYS" else "🚀  LAUNCH PETBAR STUDIO 2.0"
+            isAllCaps = false
+            textSize = 14.5f
+            paint.isFakeBoldText = true
+            setTextColor(if (running) Color.WHITE else Color.parseColor("#04121C"))
+            background = GradientDrawable().apply {
+                setColor(if (running) colRose else colMint)
+                cornerRadius = dp(16).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
+                bottomMargin = dp(12)
+            }
+            setOnClickListener { startOrStopOverlays() }
         }
-    }
-    private fun highlightHatButtons() {
-        val cur = PetConfig.getHat(this)
-        for ((id, btn) in hatBtns) {
-            val a = id == cur
-            btn.background = if (a) cardBg("#7C3AED", "#7C3AED", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        body.addView(masterBtn)
+
+        // 1-Tap Theme Presets
+        val presetCard = makeCard()
+        presetCard.addView(sectionTitle("1-Tap Aesthetic Presets"))
+        presetCard.addView(subLabel("Instantly coordinates your Status Bar, Dynamic Island, Pet & Hat"))
+        val presets = listOf(
+            Triple("PASTEL_KAWAII", "🌸 Pastel Kawaii", Color.parseColor("#EC4899")),
+            Triple("CYBER_AMOLED", "⚡ Cyber AMOLED", colViolet),
+            Triple("GLASS_FROST", "🧊 Glass Frost", colSky),
+            Triple("COZY_STUDY", "📚 Cozy Study", Color.parseColor("#10B981"))
+        )
+        for (rowIdx in 0..1) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            for (c in 0..1) {
+                val (id, label, accent) = presets[rowIdx * 2 + c]
+                row.addView(pillButton(label, true, accent) {
+                    PetConfig.applyThemePreset(this, id)
+                    refreshOverlayIfRunning()
+                    Toast.makeText(this, "Applied $label!", Toast.LENGTH_SHORT).show()
+                    renderAll()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                        if (c == 0) marginEnd = dp(6) else marginStart = dp(6)
+                    }
+                })
+            }
+            presetCard.addView(row)
         }
-    }
-    private fun highlightAgeButtons() {
-        val cur = PetConfig.getAgeMode(this)
-        for ((id, btn) in ageBtns) {
-            val a = id == cur
-            btn.background = if (a) cardBg("#0F766E", "#0F766E", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        body.addView(presetCard)
+
+        // Quick Actions + Mood Tester
+        val actionCard = makeCard()
+        actionCard.addView(sectionTitle("Live Playground & Mood Tester"))
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
         }
-    }
-    private fun highlightInterestButtons() {
-        val sel = PetConfig.getInterests(this)
-        for ((item, btn) in interestBtns) {
-            val a = sel.contains(item)
-            btn.background = if (a) cardBg("#FF4D88", "#FF4D88", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        quickRow.addView(pillButton("🧶 Toss Yarn Ball (+15 XP)", true, colMint) {
+            if (PetOverlayService.isRunning) {
+                val i = Intent(this, PetOverlayService::class.java)
+                i.action = PetOverlayService.ACTION_TOSS_YARN
+                startService(i)
+            } else {
+                Toast.makeText(this, "Launch overlays first to play Yarn Ball!", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
+        })
+        quickRow.addView(pillButton("🔋 No-Freeze Setup", false, colSky) {
+            runCatching {
+                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                startActivity(i)
+                Toast.makeText(this, "Tap Battery -> No restrictions for 24/7 smooth pets", Toast.LENGTH_LONG).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) }
+        })
+        actionCard.addView(quickRow)
+
+        val curMood = PetConfig.getActiveMoodOverride(this)
+        val moods = listOf("" to "Auto", "CHARGING" to "⚡ Charge", "HAPPY" to "😊 Happy", "TIRED" to "😴 Tired", "PANIC" to "🪫 1%")
+        val moodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        moods.forEach { (mId, mLabel) ->
+            moodRow.addView(pillButton(mLabel, curMood == mId, colViolet) {
+                PetConfig.setMoodOverrideTimed(this, mId, 10_000L)
+                refreshOverlayIfRunning()
+                renderAll()
+            }.apply {
+                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) }
+            })
         }
+        actionCard.addView(moodRow)
+        body.addView(actionCard)
+
+        // Gestures Cheat Sheet
+        val tipCard = makeCard()
+        tipCard.addView(sectionTitle("Zero-Conflict Gestures"))
+        tipCard.addView(subLabel(
+            "• Pull down top bar normally — Status Bar Skin never blocks Android/HyperOS shade!\n" +
+            "• Single-tap Dynamic Pet Island → Expand Mini Control Center\n" +
+            "• Long-press Floating Pet → Glowing 5-Icon Radial Wheel\n" +
+            "• Double-tap Floating Pet → Toss Glowing Yarn Ball (+15 XP)\n" +
+            "• Pinch 2 fingers on Pet → Resize live • Drag to ✕ → Hide"
+        ))
+        body.addView(tipCard)
     }
-    private fun highlightFreqButtons() {
-        val cur = PetConfig.getCompanionFreq(this)
-        for ((id, btn) in freqBtns) {
-            val a = id == cur
-            btn.background = if (a) cardBg("#181C2E", "#38BDF8", 10, 2) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+
+    private fun buildStatusBarTab(body: LinearLayout) {
+        val toggleCard = makeCard()
+        toggleCard.addView(sectionTitle("Dual Top Bar Architecture"))
+        toggleCard.addView(makeSwitchRow("Full-Width Status Bar Skin (y=0, pass-through)", PetConfig.isFullStatusBar(this)) {
+            PetConfig.setFullStatusBar(this, it); refreshOverlayIfRunning()
+        })
+        toggleCard.addView(makeSwitchRow("Interactive Dynamic Pet Island (below bar)", PetConfig.isDynamicIsland(this)) {
+            PetConfig.setDynamicIsland(this, it); refreshOverlayIfRunning()
+        })
+        toggleCard.addView(makeSwitchRow("Rounded Pill Status Bar Corners", PetConfig.isStatusBarRounded(this)) {
+            PetConfig.setStatusBarRounded(this, it); refreshOverlayIfRunning()
+        })
+        toggleCard.addView(makeSwitchRow("Lock Dynamic Island Position", PetConfig.isPillLocked(this)) {
+            PetConfig.setPillLocked(this, it)
+        })
+        body.addView(toggleCard)
+
+        // 6 Gradient Swatches
+        val gradCard = makeCard()
+        gradCard.addView(sectionTitle("Status Bar Gradient Skins"))
+        val curGrad = PetConfig.getStatusBarGradient(this)
+        for (r in 0 until 3) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            for (c in 0..1) {
+                val (gId, gName, cols) = PetConfig.STATUS_GRADIENTS[r * 2 + c]
+                val sel = gId == curGrad
+                val btn = Button(this).apply {
+                    text = if (sel) "✓ $gName" else gName
+                    isAllCaps = false
+                    textSize = 12f
+                    paint.isFakeBoldText = true
+                    setTextColor(if (PetConfig.isLightGradient(gId)) Color.parseColor("#0F172A") else Color.WHITE)
+                    background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, cols).apply {
+                        cornerRadius = dp(12).toFloat()
+                        if (sel) setStroke(dp(2), colMint)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                        if (c == 0) marginEnd = dp(6) else marginStart = dp(6)
+                    }
+                    setOnClickListener {
+                        PetConfig.setStatusBarGradient(this@MainActivity, gId)
+                        refreshOverlayIfRunning()
+                        renderAll()
+                    }
+                }
+                row.addView(btn)
+            }
+            gradCard.addView(row)
         }
-    }
-    private fun highlightPartyButtons() {
-        val cur = PetConfig.getPetCount(this)
-        for ((cnt, btn) in partyBtns) {
-            val a = cnt == cur
-            btn.background = if (a) cardBg("#FF4D88", "#FF4D88", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        body.addView(gradCard)
+
+        // Geometry Sliders
+        val dimCard = makeCard()
+        dimCard.addView(sectionTitle("Status Bar Dimensions"))
+        dimCard.addView(makeSliderRow("Status Bar Height", PetConfig.getStatusBarHeightDp(this), 24, 44, "dp") {
+            PetConfig.setStatusBarHeightDp(this, it); refreshOverlayIfRunning()
+        })
+        dimCard.addView(makeSliderRow("Side Margins", PetConfig.getStatusBarMarginDp(this), 0, 24, "dp") {
+            PetConfig.setStatusBarMarginDp(this, it); refreshOverlayIfRunning()
+        })
+        body.addView(dimCard)
+
+        // Charge Alarm & Battery Prank
+        val batCard = makeCard()
+        batCard.addView(sectionTitle("Charge Alarm & Fun Prank"))
+        val curAlarm = PetConfig.getChargeAlarmTarget(this)
+        val alarmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
         }
-    }
-    private fun highlightAlarmButtons() {
-        val cur = PetConfig.getChargeAlarmTarget(this)
-        for ((t, btn) in alarmBtns) {
-            val a = t == cur
-            btn.background = if (a) cardBg("#0D9488", "#0D9488", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+        listOf(0 to "Off", 80 to "80%", 90 to "90%", 100 to "100%").forEach { (v, lbl) ->
+            alarmRow.addView(pillButton(lbl, curAlarm == v, colMint) {
+                PetConfig.setChargeAlarmTarget(this, v); renderAll()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
+            })
         }
+        batCard.addView(alarmRow)
+
+        val curTroll = PetConfig.getTrollMode(this)
+        val trollRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(0 to "Real %", 1 to "1% Prank", 2 to "999% God").forEach { (v, lbl) ->
+            trollRow.addView(pillButton(lbl, curTroll == v, colViolet) {
+                PetConfig.setTrollMode(this, v); refreshOverlayIfRunning(); renderAll()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
+            })
+        }
+        batCard.addView(trollRow)
+        body.addView(batCard)
     }
-    private fun highlightTrollButtons() {
-        val cur = PetConfig.getTrollMode(this)
-        for ((t, btn) in trollBtns) {
-            val a = t == cur
-            btn.background = if (a) cardBg("#D97706", "#D97706", 10, 0) else cardBg("#F1F5F9", "#CBD5E1", 10, 1)
-            btn.setTextColor(if (a) Color.WHITE else Color.parseColor("#334155"))
+
+    private fun buildPetsTab(body: LinearLayout) {
+        // Evolution Progress Card
+        val evoCard = makeCard()
+        val xp = PetConfig.getXp(this)
+        val lv = PetConfig.getLevel(this)
+        val stage = PetConfig.getEvolutionStage(this)
+        evoCard.addView(sectionTitle("Pet Evolution • ${PetConfig.getEvolutionTitle(this)}"))
+        evoCard.addView(subLabel("Level $lv ($xp XP) • Stage 2 at Lv.5 • Stage 3 Mythic Aura + Crown at Lv.12"))
+        val barWrap = FrameLayout(this).apply {
+            background = cardBg(Color.parseColor("#0B101B"), colCardStroke, 8)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12))
+        }
+        val fillFrac = ((xp % 50) / 50f).coerceIn(0.08f, 1f)
+        barWrap.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(colMint, colViolet)).apply {
+                cornerRadius = dp(8).toFloat()
+            }
+            layoutParams = FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.78f * fillFrac).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
+        })
+        evoCard.addView(barWrap)
+        if (stage == 3) {
+            evoCard.addView(subLabel("✨ Mythic Legend unlocked! Golden aura active on your pet."))
+        }
+        body.addView(evoCard)
+
+        // 6 Featured Illustrated Hero Pets
+        val heroCard = makeCard()
+        heroCard.addView(sectionTitle("Featured Illustrated Hero Pets (6 Free)"))
+        val curPet = PetConfig.getSelectedPet(this)
+        val heroList = PetConfig.PETS.filter { PetSpriteBank.hasIllustratedArt(it.id) }
+        for (r in 0 until (heroList.size + 1) / 2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            for (c in 0..1) {
+                val idx = r * 2 + c
+                if (idx >= heroList.size) continue
+                val pet = heroList[idx]
+                val sel = pet.id == curPet
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = cardBg(Color.parseColor("#182236"), if (sel) colMint else colCardStroke, 14)
+                    setPadding(dp(8), dp(10), dp(8), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (c == 0) marginEnd = dp(6) else marginStart = dp(6)
+                    }
+                    setOnClickListener {
+                        PetConfig.setSelectedPet(this@MainActivity, pet.id)
+                        refreshOverlayIfRunning()
+                        renderAll()
+                    }
+                }
+                val bmp = PetSpriteBank.loadSprite(this, pet.id)
+                if (bmp != null) {
+                    tile.addView(ImageView(this).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+                    })
+                }
+                tile.addView(TextView(this).apply {
+                    text = if (sel) "✓ ${pet.name}" else pet.name
+                    textSize = 12f
+                    paint.isFakeBoldText = true
+                    setTextColor(if (sel) colMint else colText)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(4), 0, 0)
+                })
+                row.addView(tile)
+            }
+            heroCard.addView(row)
+        }
+        body.addView(heroCard)
+
+        // 12 Classic Vector Pets
+        val classicCard = makeCard()
+        classicCard.addView(sectionTitle("12 Classic Chibi Pets (All Free)"))
+        val classics = PetConfig.PETS.filterNot { PetSpriteBank.hasIllustratedArt(it.id) }
+        for (r in 0 until (classics.size + 2) / 3) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+            }
+            for (c in 0..2) {
+                val idx = r * 3 + c
+                if (idx >= classics.size) continue
+                val pet = classics[idx]
+                row.addView(pillButton(pet.name, pet.id == curPet, colMint) {
+                    PetConfig.setSelectedPet(this, pet.id)
+                    refreshOverlayIfRunning()
+                    renderAll()
+                }.apply {
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
+                })
+            }
+            classicCard.addView(row)
+        }
+        body.addView(classicCard)
+
+        // Hats & Behavior
+        val gearCard = makeCard()
+        gearCard.addView(sectionTitle("Hats, Swarm & Physics"))
+        val curHat = PetConfig.getHat(this)
+        for (r in 0..1) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+            }
+            for (c in 0..2) {
+                val (hId, hLbl) = PetConfig.HATS[r * 3 + c]
+                row.addView(pillButton(hLbl, curHat == hId, colViolet) {
+                    PetConfig.setHat(this, hId); refreshOverlayIfRunning(); renderAll()
+                }.apply {
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
+                })
+            }
+            gearCard.addView(row)
+        }
+
+        val swarmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6); bottomMargin = dp(8)
+            }
+        }
+        val curCnt = PetConfig.getPetCount(this)
+        for (n in 1..4) {
+            swarmRow.addView(pillButton("$n Pet${if (n > 1) "s" else ""}", curCnt == n, colMint) {
+                PetConfig.setPetCount(this, n); refreshOverlayIfRunning(); renderAll()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
+            })
+        }
+        gearCard.addView(swarmRow)
+
+        gearCard.addView(makeSliderRow("Floating Pet Size", PetConfig.getPetSizeDp(this), 48, 160, "dp") {
+            PetConfig.setPetSizeDp(this, it); refreshOverlayIfRunning()
+        })
+        gearCard.addView(makeSliderRow("Overlay Opacity", PetConfig.getOverlayAlphaPct(this), 40, 100, "%") {
+            PetConfig.setOverlayAlphaPct(this, it); refreshOverlayIfRunning()
+        })
+        gearCard.addView(makeSwitchRow("Show Floating Pets", PetConfig.isShowFloatingPet(this)) {
+            PetConfig.setShowFloatingPet(this, it); refreshOverlayIfRunning()
+        })
+        gearCard.addView(makeSwitchRow("Living Physics (Auto-Walk & Edge Climb)", PetConfig.isAutoWalk(this)) {
+            PetConfig.setAutoWalk(this, it)
+        })
+        gearCard.addView(makeSwitchRow("Ghost Mode (Touch Pass-Through for Games)", PetConfig.isGhostMode(this)) {
+            PetConfig.setGhostMode(this, it); refreshOverlayIfRunning()
+        })
+        gearCard.addView(makeSwitchRow("Auto-Hide in Landscape Videos", PetConfig.isAutoHideLandscape(this)) {
+            PetConfig.setAutoHideLandscape(this, it)
+        })
+        body.addView(gearCard)
+    }
+
+    private fun buildAgentTab(body: LinearLayout) {
+        // Voice + Text Command Agent Card
+        val agentCard = makeCard()
+        agentCard.addView(sectionTitle("Offline Pocket Voice & Text Agent"))
+        agentCard.addView(subLabel("100% private & offline — reminders, recurring habits, math, % & app launch"))
+
+        agentCard.addView(Button(this).apply {
+            text = "🎙️  SPEAK TO YOUR PET NOW"
+            isAllCaps = false
+            textSize = 14f
+            paint.isFakeBoldText = true
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(colViolet, colSky)).apply {
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                bottomMargin = dp(10)
+            }
+            setOnClickListener { startActivity(Intent(this@MainActivity, VoiceAgentActivity::class.java)) }
+        })
+
+        val cmdInput = EditText(this).apply {
+            hint = "Try: remind me water at 5pm • 15% of 800 • open whatsapp"
+            setHintTextColor(colSub)
+            setTextColor(colText)
+            textSize = 13f
+            background = cardBg(Color.parseColor("#0B101B"), colCardStroke, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        agentCard.addView(cmdInput)
+
+        agentCard.addView(pillButton("✨ Run Agent Command", true, colMint) {
+            val q = cmdInput.text.toString().trim()
+            if (q.isNotEmpty()) {
+                val res = SmartAgentEngine.execute(this, q)
+                Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                cmdInput.setText("")
+                if (PetOverlayService.isRunning) {
+                    val i = Intent(this, PetOverlayService::class.java)
+                    i.action = PetOverlayService.ACTION_VOICE_REPLY
+                    i.putExtra("bubble", res.petBubble)
+                    i.putExtra("refresh", res.refreshOverlay)
+                    startService(i)
+                }
+                renderAll()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42))
+        })
+        body.addView(agentCard)
+
+        // Active Reminders
+        val remCard = makeCard()
+        val rems = PetConfig.getReminders(this)
+        remCard.addView(sectionTitle("Active Reminders (${rems.size})"))
+        if (rems.isEmpty()) {
+            remCard.addView(subLabel("No pending reminders. Say 'Remind me water at 4 PM' or 'water every 1h'."))
+        } else {
+            val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault())
+            rems.forEach { r ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = cardBg(Color.parseColor("#0B101B"), colCardStroke, 10)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(6)
+                    }
+                }
+                row.addView(TextView(this).apply {
+                    val rep = if (r.repeatMs > 0) " 🔁" else ""
+                    text = "⏰ ${r.title}$rep • ${fmt.format(Date(r.triggerAtMs))}"
+                    textSize = 12.5f
+                    setTextColor(colText)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(pillButton("✕", false, colRose) {
+                    PetConfig.removeReminder(this, r.id); renderAll()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(34))
+                })
+                remCard.addView(row)
+            }
+        }
+        body.addView(remCard)
+
+        // Daily Habits (+15 XP)
+        val habCard = makeCard()
+        habCard.addView(sectionTitle("Daily Habits (+15 XP Each)"))
+        val habRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        PetConfig.DAILY_HABITS.forEach { (hId, hLbl) ->
+            val done = PetConfig.isHabitDone(this, hId)
+            habRow.addView(pillButton(if (done) "✓ $hLbl" else hLbl, done, colMint) {
+                PetConfig.toggleHabit(this, hId); renderAll()
+            }.apply {
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(4) }
+            })
+        }
+        habCard.addView(habRow)
+        body.addView(habCard)
+
+        // Quick Copy Vault
+        val vaultCard = makeCard()
+        vaultCard.addView(sectionTitle("1-Tap Quick Copy Vault"))
+        val vaultEdit = EditText(this).apply {
+            setText(PetConfig.getQuickSnippet(this@MainActivity))
+            hint = "Save UPI ID, email, or address for 1-tap copy..."
+            setHintTextColor(colSub)
+            setTextColor(colText)
+            textSize = 13f
+            background = cardBg(Color.parseColor("#0B101B"), colCardStroke, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        vaultCard.addView(vaultEdit)
+        val vRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        vRow.addView(pillButton("💾 Save", true, colViolet) {
+            PetConfig.setQuickSnippet(this, vaultEdit.text.toString().trim())
+            Toast.makeText(this, "Saved to Vault!", Toast.LENGTH_SHORT).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+        })
+        vRow.addView(pillButton("📋 Copy Now", true, colMint) {
+            val txt = vaultEdit.text.toString().trim()
+            if (txt.isNotEmpty()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("PetBar Vault", txt))
+                Toast.makeText(this, "Copied to clipboard!", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(6) }
+        })
+        vaultCard.addView(vRow)
+        body.addView(vaultCard)
+    }
+
+    private fun makeSwitchRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = label
+                textSize = 12.5f
+                setTextColor(colText)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Switch(this@MainActivity).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
+            })
         }
     }
 
-    private fun refreshOverlay() {
-        if (PetOverlayService.isRunning) {
-            startService(Intent(this, PetOverlayService::class.java).apply { action = PetOverlayService.ACTION_REFRESH })
+    private fun makeSliderRow(label: String, current: Int, min: Int, max: Int, suffix: String, onChange: (Int) -> Unit): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(6))
         }
+        val tv = TextView(this).apply {
+            text = "$label: $current$suffix"
+            textSize = 12.5f
+            setTextColor(colSub)
+        }
+        wrap.addView(tv)
+        wrap.addView(SeekBar(this).apply {
+            this.max = (max - min).coerceAtLeast(1)
+            progress = (current - min).coerceIn(0, this.max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = min + p
+                    tv.text = "$label: $v$suffix"
+                    if (fromUser) onChange(v)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+        return wrap
     }
 
-    inner class PetPreviewView(ctx: Context, private val pet: PetStyle) : View(ctx) {
+    inner class StudioPreviewView(ctx: Context) : View(ctx) {
+        private val bgP = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
+        private val bmpP = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
         override fun onDraw(canvas: Canvas) {
-            PetCanvasRenderer.drawMascot(canvas, width / 2f, height * 0.56f, width * 0.84f, pet, "HAPPY", 0f, showFx = false)
+            val d = resources.displayMetrics.density
+            // Mini phone bezel preview
+            val frame = RectF(2f * d, 2f * d, width - 2f * d, height - 2f * d)
+            bgP.color = Color.parseColor("#080C15")
+            canvas.drawRoundRect(frame, 18f * d, 18f * d, bgP)
+            strokeP.color = Color.parseColor("#243047")
+            strokeP.strokeWidth = 1.5f * d
+            canvas.drawRoundRect(frame, 18f * d, 18f * d, strokeP)
+
+            // Status Bar Skin preview
+            val gradId = PetConfig.getStatusBarGradient(context)
+            val cols = PetConfig.gradientColors(gradId)
+            val light = PetConfig.isLightGradient(gradId)
+            val sbM = (PetConfig.getStatusBarMarginDp(context) * 0.6f + 8f) * d
+            val sbH = (PetConfig.getStatusBarHeightDp(context) * 0.78f) * d
+            val sbRect = RectF(sbM, 10f * d, width - sbM, 10f * d + sbH)
+            bgP.shader = LinearGradient(sbRect.left, 0f, sbRect.right, 0f, cols[0], cols[1], Shader.TileMode.CLAMP)
+            val sbR = if (PetConfig.isStatusBarRounded(context)) sbH / 2f else 4f * d
+            canvas.drawRoundRect(sbRect, sbR, sbR, bgP)
+            bgP.shader = null
+
+            txtP.color = if (light) Color.parseColor("#0F172A") else Color.WHITE
+            txtP.textSize = 10.5f * d
+            txtP.textAlign = Paint.Align.LEFT
+            canvas.drawText("12:45", sbRect.left + 10f * d, sbRect.centerY() + 4f * d, txtP)
+            txtP.textAlign = Paint.Align.RIGHT
+            canvas.drawText("${PetOverlayService.latestLevel}%⚡", sbRect.right - 10f * d, sbRect.centerY() + 4f * d, txtP)
+
+            // Dynamic Pet Island preview below status bar
+            val islW = 166f * d
+            val islH = 34f * d
+            val islL = (width - islW) / 2f
+            val islT = sbRect.bottom + 14f * d
+            val islR = RectF(islL, islT, islL + islW, islT + islH)
+            bgP.color = Color.parseColor("#F00B101B")
+            canvas.drawRoundRect(islR, islH / 2f, islH / 2f, bgP)
+            strokeP.color = colMint
+            strokeP.strokeWidth = 1.4f * d
+            canvas.drawRoundRect(islR, islH / 2f, islH / 2f, strokeP)
+
+            val petId = PetConfig.getSelectedPet(context)
+            val bmp = PetSpriteBank.loadSprite(context, petId)
+            if (bmp != null) {
+                val sz = 36f * d
+                val dst = RectF(islR.left + 6f * d, islR.top - 10f * d, islR.left + 6f * d + sz, islR.top - 10f * d + sz)
+                canvas.drawBitmap(bmp, null, dst, bmpP)
+            } else {
+                PetCanvasRenderer.drawMascot(
+                    canvas, islR.left + 22f * d, islR.centerY(), 26f * d,
+                    PetConfig.byId(petId), "HAPPY", 0f, showFx = false
+                )
+            }
+
+            txtP.color = Color.WHITE
+            txtP.textSize = 11f * d
+            txtP.textAlign = Paint.Align.LEFT
+            canvas.drawText("${PetOverlayService.latestLevel}% • Dynamic Island", islR.left + 46f * d, islR.centerY() + 4f * d, txtP)
+
+            // Bottom subtle caption
+            txtP.color = colSub
+            txtP.textSize = 10f * d
+            txtP.textAlign = Paint.Align.CENTER
+            canvas.drawText("Zero status-bar touch conflict • Pull-down always works", width / 2f, height - 10f * d, txtP)
         }
     }
 }

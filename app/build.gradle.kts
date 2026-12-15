@@ -11,8 +11,8 @@ android {
         applicationId = "com.bharatapplabs.petbarstudio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "3.4.2"
+        versionCode = 10
+        versionName = "4.0.0"
     }
 
     signingConfigs {

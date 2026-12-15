@@ -215,10 +215,10 @@ class MainActivity : AppCompatActivity() {
 
         // Feature Toggles
         val toggles = listOf(
-            Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this)) { v: Boolean -> PetConfig.setShowSignalPet(this, v) },
-            Triple("Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this)) { v: Boolean -> PetConfig.setShowFloatingPet(this, v) },
-            Triple("Autonomous Walking & Hopping", PetConfig.isAutoWalk(this)) { v: Boolean -> PetConfig.setAutoWalk(this, v) },
-            Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this)) { v: Boolean -> PetConfig.setFpsSaver(this, v) }
+            Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this), { v: Boolean -> PetConfig.setShowSignalPet(this, v) }),
+            Triple("Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
+            Triple("Autonomous Walking & Hopping", PetConfig.isAutoWalk(this), { v: Boolean -> PetConfig.setAutoWalk(this, v) }),
+            Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this), { v: Boolean -> PetConfig.setFpsSaver(this, v) })
         )
         for ((label, checked, setter) in toggles) {
             val cb = CheckBox(this).apply {
@@ -338,19 +338,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTrustPermissionGuide(infoOnly: Boolean = false) {
         val msg = listOf(
-            "PetBar Studio needs Android's "Display over other apps" switch so your cute battery pet can stay visible above your status bar.",
+            "PetBar Studio needs Android's 'Display over other apps' switch so your cute battery pet stays visible above your status bar.",
             "",
             "Quick 5-Second Setup:",
-            "1. Tap "Open Settings" below",
+            "1. Tap 'Open Settings' below",
             "2. Scroll to PetBar Studio (our smiling blue cat icon)",
-            "3. Turn ON "Allow display over other apps" & tap Back",
+            "3. Turn ON 'Allow display over other apps' & tap Back",
             "",
             "Privacy Promise:",
             "• 100% offline — zero data collected or shared",
             "• Does NOT ask for invasive Accessibility permission",
             "• Zero forced ads — free forever"
-        ).joinToString("
-")
+        ).joinToString("\n")
 
         val builder = AlertDialog.Builder(this)
             .setTitle("Safe 5-Second Setup")

@@ -240,7 +240,10 @@ object SmartAgentEngine {
 
     private fun tryOpenApp(ctx: Context, target: String): Boolean {
         val pkg = when {
-            target.contains("whatsapp") -> "com.whatsapp"
+            target.contains("whatsapp") -> {
+                if (ctx.packageManager.getLaunchIntentForPackage("com.whatsapp") != null) "com.whatsapp"
+                else "com.whatsapp.w4b"
+            }
             target.contains("youtube") -> "com.google.android.youtube"
             target.contains("chrome") -> "com.android.chrome"
             target.contains("instagram") -> "com.instagram.android"

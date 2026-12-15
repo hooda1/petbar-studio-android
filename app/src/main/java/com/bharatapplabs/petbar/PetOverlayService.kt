@@ -27,9 +27,9 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -673,6 +673,7 @@ class PetOverlayService : Service() {
             hint = "e.g. water at 3:20 pm, in 15m stretch, 25*48"
             setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")); textSize = 12f
             setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_DONE
             setPadding(d(10), d(8), d(10), d(8))
             background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(10).toFloat() }
         }
@@ -728,6 +729,13 @@ class PetOverlayService : Service() {
         }
         rebuildRemindersList()
         card.addView(remListContainer)
+
+        cmdInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEND) {
+                runBtn.performClick()
+                true
+            } else false
+        }
 
         runBtn.setOnClickListener {
             val txt = cmdInput.text.toString().trim()
@@ -802,9 +810,11 @@ class PetOverlayService : Service() {
     private fun calcBarDims(): Pair<Int, Int> {
         val dp = resources.displayMetrics.density
         val s = PetConfig.getBarScalePct(this) / 100f
-        var baseW = if (PetConfig.isShowSignalPet(this)) 152f else 112f
+        var baseW = if (PetConfig.isShowSignalPet(this)) 156f else 116f
         if (PetConfig.isPillShowTemp(this)) baseW += 48f
-        return (baseW * dp * s).toInt() to (38 * dp * s).toInt()
+        val pillH = 38f * dp * s
+        val touchPadH = 24f * dp
+        return (baseW * dp * s + 16f * dp).toInt() to (pillH + touchPadH).toInt()
     }
 
     private fun attachOverlays() {
@@ -823,7 +833,7 @@ class PetOverlayService : Service() {
             val blp = WindowManager.LayoutParams(
                 bw, bh,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
@@ -911,7 +921,7 @@ class PetOverlayService : Service() {
         }
     }
 
-    // Floating, Draggable, Two-Finger Pinch-Resizable, Long-Press Battery Pill!
+    // Floating, Draggable, Zero-Deadzone Two-Finger Pinch-Resizable, Long-Press Battery Pill!
     inner class StatusBarOverlayView(ctx: Context, private val lp: WindowManager.LayoutParams) : View(ctx) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -925,7 +935,8 @@ class PetOverlayService : Service() {
         private var moved = false
         private var scaling = false
         private var longPressFired = false
-        private var scaleFloat = PetConfig.getBarScalePct(ctx).toFloat()
+        private var pinchStartDist = 0f
+        private var pinchStartScale = 105f
 
         private val longPressRunnable = Runnable {
             if (dragging && !moved && !scaling) {
@@ -935,28 +946,10 @@ class PetOverlayService : Service() {
             }
         }
 
-        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                scaling = true
-                handler.removeCallbacks(longPressRunnable)
-                hideDismissZone()
-                scaleFloat = PetConfig.getBarScalePct(context).toFloat()
-                return true
-            }
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                scaleFloat = (scaleFloat * detector.scaleFactor).coerceIn(70f, 160f)
-                PetConfig.setBarScalePct(context, scaleFloat.toInt())
-                val (nw, nh) = calcBarDims()
-                lp.width = nw
-                lp.height = nh
-                runCatching { wm.updateViewLayout(this@StatusBarOverlayView, lp) }
-                invalidate()
-                return true
-            }
-            override fun onScaleEnd(detector: ScaleGestureDetector) {
-                Toast.makeText(context, "Battery Pill Size: ${PetConfig.getBarScalePct(context)}%", Toast.LENGTH_SHORT).show()
-            }
-        })
+        private fun pointerDist(ev: MotionEvent): Float {
+            if (ev.pointerCount < 2) return 0f
+            return hypot((ev.getX(1) - ev.getX(0)).toDouble(), (ev.getY(1) - ev.getY(0)).toDouble()).toFloat()
+        }
 
         override fun onDraw(canvas: Canvas) {
             val dp = resources.displayMetrics.density
@@ -967,6 +960,12 @@ class PetOverlayService : Service() {
             val mood = if (troll == 1) "PANIC" else if (troll == 999) "CHARGING" else PetCanvasRenderer.moodFor(batteryLevel, isCharging, override)
             val theme = PetConfig.getPillTheme(context)
 
+            val padX = 8f * dp
+            val pillH = 38f * dp * s
+            val topY = (height - pillH) / 2f
+            val botY = topY + pillH
+            val midY = height / 2f
+
             val (bgHex, defaultTxtColor) = when (theme) {
                 "FROST" -> "#D8F1F5F9" to Color.parseColor("#0F172A")
                 "PINK" -> "#E8FCE7F3" to Color.parseColor("#831843")
@@ -976,9 +975,9 @@ class PetOverlayService : Service() {
                 else -> "#E6161A26" to Color.WHITE
             }
             bgPaint.color = Color.parseColor(bgHex)
-            val rect = RectF(1f, 1f, width - 1f, height - 1f)
+            val rect = RectF(padX, topY, width - padX, botY)
             if (theme != "CLEAR") {
-                canvas.drawRoundRect(rect, height / 2f, height / 2f, bgPaint)
+                canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, bgPaint)
                 borderPaint.strokeWidth = 1.3f * dp
                 borderPaint.color = when {
                     mood == "CHARGING" -> Color.parseColor("#CC00FFA3")
@@ -988,16 +987,16 @@ class PetOverlayService : Service() {
                     theme == "FROST" -> Color.parseColor("#8894A3B8")
                     else -> Color.parseColor("#44FFFFFF")
                 }
-                canvas.drawRoundRect(rect, height / 2f, height / 2f, borderPaint)
+                canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, borderPaint)
             }
 
             val mainPet = PetConfig.byId(PetConfig.getSelectedPet(context))
-            var curX = 20 * dp * s
+            var curX = padX + 20 * dp * s
             if (PetConfig.isShowSignalPet(context)) {
-                PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 26 * dp * s, PetConfig.byId("cheeky_mouse"), mood, animPhase + 1.1f, showFx = false)
+                PetCanvasRenderer.drawMascot(canvas, curX, midY, 26 * dp * s, PetConfig.byId("cheeky_mouse"), mood, animPhase + 1.1f, showFx = false)
                 curX += 32 * dp * s
             }
-            PetCanvasRenderer.drawMascot(canvas, curX, height / 2f, 28 * dp * s, mainPet, mood, animPhase, showFx = true)
+            PetCanvasRenderer.drawMascot(canvas, curX, midY, 28 * dp * s, mainPet, mood, animPhase, showFx = true)
 
             txtPaint.textSize = 12.2f * dp * s
             txtPaint.color = when {
@@ -1008,17 +1007,10 @@ class PetOverlayService : Service() {
             }
             val bolt = if (mood == "CHARGING") "⚡" else ""
             val tempStr = if (PetConfig.isPillShowTemp(context)) " ${latestTempC.toInt()}°" else ""
-            canvas.drawText("$shownLevel%$bolt$tempStr", curX + 18 * dp * s, height / 2f + 4.5f * dp * s, txtPaint)
+            canvas.drawText("$shownLevel%$bolt$tempStr", curX + 18 * dp * s, midY + 4.5f * dp * s, txtPaint)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            scaleDetector.onTouchEvent(event)
-            if (event.pointerCount >= 2) {
-                scaling = true
-                handler.removeCallbacks(longPressRunnable)
-                hideDismissZone()
-                return true
-            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = true
@@ -1031,11 +1023,36 @@ class PetOverlayService : Service() {
                     handler.postDelayed(longPressRunnable, 450L)
                     return true
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount >= 2) {
+                        scaling = true
+                        handler.removeCallbacks(longPressRunnable)
+                        hideDismissZone()
+                        pinchStartDist = pointerDist(event).coerceAtLeast(12f)
+                        pinchStartScale = PetConfig.getBarScalePct(context).toFloat()
+                    }
+                    return true
+                }
                 MotionEvent.ACTION_MOVE -> {
+                    if (scaling && event.pointerCount >= 2) {
+                        val curDist = pointerDist(event)
+                        if (curDist > 10f && pinchStartDist > 10f) {
+                            val newScale = (pinchStartScale * (curDist / pinchStartDist)).coerceIn(70f, 160f).toInt()
+                            if (newScale != PetConfig.getBarScalePct(context)) {
+                                PetConfig.setBarScalePct(context, newScale)
+                                val (nw, nh) = calcBarDims()
+                                lp.width = nw
+                                lp.height = nh
+                                runCatching { wm.updateViewLayout(this, lp) }
+                                invalidate()
+                            }
+                        }
+                        return true
+                    }
                     if (scaling) return true
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) {
+                    if (abs(dx) > 8 || abs(dy) > 8) {
                         handler.removeCallbacks(longPressRunnable)
                         if (!PetConfig.isPillLocked(context)) {
                             if (!moved) showDismissZone()
@@ -1047,6 +1064,12 @@ class PetOverlayService : Service() {
                             runCatching { wm.updateViewLayout(this, lp) }
                             dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
                         }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (scaling) {
+                        Toast.makeText(context, "Battery Pill Size: ${PetConfig.getBarScalePct(context)}%", Toast.LENGTH_SHORT).show()
                     }
                     return true
                 }
@@ -1063,7 +1086,7 @@ class PetOverlayService : Service() {
                         PetConfig.setBarPosX(context, lp.x)
                         PetConfig.setBarPosY(context, lp.y)
                     } else if (!moved && !scaling && !longPressFired) {
-                        Toast.makeText(context, "$batteryLevel% • ${latestTempC}°C (Hold for Menu • Pinch to Resize)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "$batteryLevel% • ${latestTempC}°C (Hold for Menu • Pinch 2 fingers to Resize)", Toast.LENGTH_SHORT).show()
                     }
                     scaling = false
                     return true
@@ -1073,7 +1096,7 @@ class PetOverlayService : Service() {
         }
     }
 
-    // Floating Pet with Drag-to-X, Two-Finger Pinch-to-Resize, Long-Press Menu, Tap Hearts, Double-Tap Temp & Naughty Antics!
+    // Floating Pet with Drag-to-X, Zero-Deadzone Two-Finger Pinch-to-Resize, Long-Press Menu & Interactive Proactive Popups!
     inner class FloatingPetView(
         ctx: Context,
         private val petStyle: PetStyle,
@@ -1097,7 +1120,8 @@ class PetOverlayService : Service() {
         private var activeAntic = ""
         private var anticUntil = 0L
         private var spinDeg = 0f
-        private var scaleDpFloat = PetConfig.getPetSizeDp(ctx).toFloat()
+        private var pinchStartDist = 0f
+        private var pinchStartDp = 96f
 
         private val loveQuotes = listOf("Purr! ♥", "Hehe! ♥", "Bestie!", "So cozy!", "+5 XP ♥")
 
@@ -1109,30 +1133,10 @@ class PetOverlayService : Service() {
             }
         }
 
-        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                scaling = true
-                handler.removeCallbacks(longPressRunnable)
-                hideDismissZone()
-                scaleDpFloat = PetConfig.getPetSizeDp(context).toFloat()
-                return true
-            }
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                scaleDpFloat = (scaleDpFloat * detector.scaleFactor).coerceIn(48f, 160f)
-                val newDp = scaleDpFloat.toInt()
-                PetConfig.setPetSizeDp(context, newDp)
-                val dp = resources.displayMetrics.density
-                val pSize = ((newDp + 44) * dp).toInt()
-                lp.width = pSize
-                lp.height = pSize
-                runCatching { wm.updateViewLayout(this@FloatingPetView, lp) }
-                invalidate()
-                return true
-            }
-            override fun onScaleEnd(detector: ScaleGestureDetector) {
-                Toast.makeText(context, "Pet Size: ${PetConfig.getPetSizeDp(context)}dp", Toast.LENGTH_SHORT).show()
-            }
-        })
+        private fun pointerDist(ev: MotionEvent): Float {
+            if (ev.pointerCount < 2) return 0f
+            return hypot((ev.getX(1) - ev.getX(0)).toDouble(), (ev.getY(1) - ev.getY(0)).toDouble()).toFloat()
+        }
 
         fun triggerRandomAntic(forceSpin: Boolean = false) {
             val now = System.currentTimeMillis()
@@ -1205,13 +1209,6 @@ class PetOverlayService : Service() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            scaleDetector.onTouchEvent(event)
-            if (event.pointerCount >= 2) {
-                scaling = true
-                handler.removeCallbacks(longPressRunnable)
-                hideDismissZone()
-                return true
-            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = true; moved = false; scaling = false; longPressFired = false
@@ -1221,11 +1218,37 @@ class PetOverlayService : Service() {
                     handler.postDelayed(longPressRunnable, 460L)
                     return true
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount >= 2) {
+                        scaling = true
+                        handler.removeCallbacks(longPressRunnable)
+                        hideDismissZone()
+                        pinchStartDist = pointerDist(event).coerceAtLeast(12f)
+                        pinchStartDp = PetConfig.getPetSizeDp(context).toFloat()
+                    }
+                    return true
+                }
                 MotionEvent.ACTION_MOVE -> {
+                    if (scaling && event.pointerCount >= 2) {
+                        val curDist = pointerDist(event)
+                        if (curDist > 10f && pinchStartDist > 10f) {
+                            val newDp = (pinchStartDp * (curDist / pinchStartDist)).coerceIn(48f, 160f).toInt()
+                            if (newDp != PetConfig.getPetSizeDp(context)) {
+                                PetConfig.setPetSizeDp(context, newDp)
+                                val dp = resources.displayMetrics.density
+                                val pSize = ((newDp + 44) * dp).toInt()
+                                lp.width = pSize
+                                lp.height = pSize
+                                runCatching { wm.updateViewLayout(this, lp) }
+                                invalidate()
+                            }
+                        }
+                        return true
+                    }
                     if (scaling) return true
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 12 || abs(dy) > 12) {
+                    if (abs(dx) > 10 || abs(dy) > 10) {
                         if (!moved) showDismissZone()
                         moved = true
                         handler.removeCallbacks(longPressRunnable)
@@ -1237,6 +1260,12 @@ class PetOverlayService : Service() {
                         lp.y = (startY + dy).coerceIn(40, (screenH - lp.height - 20).coerceAtLeast(40))
                         runCatching { wm.updateViewLayout(this, lp) }
                         dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (scaling) {
+                        Toast.makeText(context, "Pet Size: ${PetConfig.getPetSizeDp(context)}dp", Toast.LENGTH_SHORT).show()
                     }
                     return true
                 }

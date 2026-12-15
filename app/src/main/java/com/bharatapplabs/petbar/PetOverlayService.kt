@@ -68,6 +68,7 @@ class PetOverlayService : Service() {
     private var overheatWarnedAt = 0L
     private var nextCompanionPopAt = 0L
     private var hiddenForLandscape = false
+    private var screenOn = true
 
     private var animPhase = 0f
     private var globalSpeech: String? = null
@@ -87,6 +88,8 @@ class PetOverlayService : Service() {
                     triggerReaction("Yum! ⚡")
                     forceRedraw()
                 }
+                Intent.ACTION_SCREEN_OFF -> { screenOn = false }
+                Intent.ACTION_SCREEN_ON -> { screenOn = true; forceRedraw() }
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     PetConfig.setMoodOverride(this@PetOverlayService, "")
                     isCharging = false; latestCharging = false; alarmFiredForCycle = false
@@ -182,14 +185,14 @@ class PetOverlayService : Service() {
                 }
             }
 
-            if (!isPaused && !hiddenForLandscape) {
+            if (screenOn && !isPaused && !hiddenForLandscape) {
                 barView?.invalidate()
                 petViews.forEach {
                     it.stepPhysics()
                     it.invalidate()
                 }
             }
-            val delay = if (PetConfig.isFpsSaver(this@PetOverlayService)) 42L else 20L
+            val delay = if (!screenOn) 500L else if (PetConfig.isFpsSaver(this@PetOverlayService)) 55L else 33L
             handler.postDelayed(this, delay)
         }
     }
@@ -205,6 +208,8 @@ class PetOverlayService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
         registerReceiver(batteryReceiver, filter)
         checkLandscapeHide(resources.configuration)
@@ -873,7 +878,7 @@ class PetOverlayService : Service() {
     private fun calcBarDims(): Pair<Int, Int> {
         val dp = resources.displayMetrics.density
         val s = PetConfig.getBarScalePct(this) / 100f
-        var baseW = if (PetConfig.isShowSignalPet(this)) 156f else 116f
+        var baseW = if (PetConfig.isShowSignalPet(this)) 176f else 136f
         if (PetConfig.isPillShowTemp(this)) baseW += 48f
         val pillH = 38f * dp * s
         val touchPadH = 24f * dp
@@ -898,13 +903,18 @@ class PetOverlayService : Service() {
             val blp = WindowManager.LayoutParams(
                 bw, bh,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = initX
                 y = initY
                 alpha = alphaVal
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
             barParams = blp
             barView = StatusBarOverlayView(this, blp)
@@ -1073,9 +1083,24 @@ class PetOverlayService : Service() {
                 mood == "CHARGING" -> Color.parseColor("#059669")
                 else -> defaultTxtColor
             }
+            // Mini animated battery capsule gauge
+            val gx = curX + 16 * dp * s
+            val gw = 20 * dp * s
+            val gh = 11 * dp * s
+            val gy = midY - gh / 2f
+            val gaugeRect = RectF(gx, gy, gx + gw, gy + gh)
+            borderPaint.strokeWidth = 1.2f * dp * s
+            borderPaint.color = txtPaint.color
+            canvas.drawRoundRect(gaugeRect, 3f * dp * s, 3f * dp * s, borderPaint)
+            bgPaint.color = txtPaint.color
+            canvas.drawRoundRect(RectF(gx + gw, midY - gh * 0.25f, gx + gw + 2.2f * dp * s, midY + gh * 0.25f), 1f * dp, 1f * dp, bgPaint)
+            val fillFrac = (shownLevel.coerceIn(0, 100) / 100f)
+            val fillW = ((gw - 3f * dp * s) * fillFrac).coerceAtLeast(2f * dp * s)
+            canvas.drawRoundRect(RectF(gx + 1.5f * dp * s, gy + 1.5f * dp * s, gx + 1.5f * dp * s + fillW, gy + gh - 1.5f * dp * s), 1.8f * dp * s, 1.8f * dp * s, bgPaint)
+
             val bolt = if (mood == "CHARGING") "⚡" else ""
             val tempStr = if (PetConfig.isPillShowTemp(context)) " ${latestTempC.toInt()}°" else ""
-            canvas.drawText("$shownLevel%$bolt$tempStr", curX + 18 * dp * s, midY + 4.5f * dp * s, txtPaint)
+            canvas.drawText("$shownLevel%$bolt$tempStr", gx + gw + 6 * dp * s, midY + 4.5f * dp * s, txtPaint)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1180,7 +1205,7 @@ class PetOverlayService : Service() {
         private var scaling = false
         private var longPressFired = false
         private var lastTapTime = 0L
-        private var vx = if (Random.nextBoolean()) 2.6f else -2.6f
+        private var vx = if (Random.nextBoolean()) 3.4f else -3.4f
         private var vy = 0f
         private var loveUntil = 0L
         private var localSpeech: String? = null
@@ -1244,7 +1269,7 @@ class PetOverlayService : Service() {
             if (abs(vx) > 3.2f) vx *= 0.95f
             if (Random.nextInt(170) == 0) vy = -12f
 
-            if (nx != lp.x || ny != lp.y) {
+            if (abs(nx - lp.x) >= 2 || abs(ny - lp.y) >= 2) {
                 lp.x = nx; lp.y = ny
                 runCatching { wm.updateViewLayout(this, lp) }
             }

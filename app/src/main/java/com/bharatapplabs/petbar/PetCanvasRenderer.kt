@@ -178,6 +178,19 @@ object PetCanvasRenderer {
             }
         }
 
+        // Cute bouncing chibi paws (drawn under body for walking/hopping life!)
+        if (size >= 40f) {
+            val stepL = sin((phase * 2.1f).toDouble()).toFloat() * r * 0.14f
+            val stepR = -stepL
+            fillPaint.color = pet.accent
+            val leftPaw = RectF(-r * 0.62f, r * 0.66f + stepL, -r * 0.16f, r * 1.12f + stepL)
+            val rightPaw = RectF(r * 0.16f, r * 0.66f + stepR, r * 0.62f, r * 1.12f + stepR)
+            canvas.drawRoundRect(leftPaw, r * 0.22f, r * 0.22f, fillPaint)
+            canvas.drawRoundRect(leftPaw, r * 0.22f, r * 0.22f, strokePaint)
+            canvas.drawRoundRect(rightPaw, r * 0.22f, r * 0.22f, fillPaint)
+            canvas.drawRoundRect(rightPaw, r * 0.22f, r * 0.22f, strokePaint)
+        }
+
         // Body
         fillPaint.color = pet.primary
         val bodyRect = RectF(-r, -r * 0.86f, r, r * 0.94f)

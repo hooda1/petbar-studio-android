@@ -327,6 +327,17 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         root.addView(Button(this).apply {
+            text = "Fix Background Freeze (Set Battery → No Restrictions)"
+            isAllCaps = false; setTextColor(Color.parseColor("#92400E")); background = cardBg("#FEF3C7", "#F59E0B", 12, 1)
+            setOnClickListener {
+                Toast.makeText(this@MainActivity, "Tap Battery → No restrictions so HyperOS/Android never freezes your pet!", Toast.LENGTH_LONG).show()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(Button(this).apply {
             text = "How Screen Overlay Works (100% Offline & Private)"
             isAllCaps = false; setTextColor(Color.parseColor("#0F766E")); background = cardBg("#CCFBF1", "#5EEAD4", 12, 1)
             setOnClickListener { showTrustPermissionGuide(infoOnly = true) }

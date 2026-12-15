@@ -470,38 +470,57 @@ class PetOverlayService : Service() {
             card.addView(row)
         }
 
+        fun liveResizePill(delta: Int) {
+            PetConfig.setBarScalePct(this, PetConfig.getBarScalePct(this) + delta)
+            val bv = barView
+            val blp = barParams
+            if (bv != null && blp != null) {
+                val (nw, nh) = calcBarDims()
+                blp.width = nw; blp.height = nh
+                runCatching { wm.updateViewLayout(bv, blp) }
+                bv.invalidate()
+            }
+        }
+
         addRow(listOf(
-            chip("− Small") {
-                PetConfig.setBarScalePct(this, PetConfig.getBarScalePct(this) - 12)
-                dismissQuickMenu(); detachOverlays(); attachOverlays()
-            },
-            chip("+ Big") {
-                PetConfig.setBarScalePct(this, PetConfig.getBarScalePct(this) + 12)
-                dismissQuickMenu(); detachOverlays(); attachOverlays()
-            },
+            chip("− Small") { liveResizePill(-10) },
+            chip("+ Big") { liveResizePill(10) },
             chip("🎨 Theme") {
                 val next = PetConfig.cycleNextPillTheme(this)
-                Toast.makeText(this, "Pill Theme: ${next.second}", Toast.LENGTH_SHORT).show()
-                dismissQuickMenu(); forceRedraw()
+                Toast.makeText(this, "Theme: ${next.second}", Toast.LENGTH_SHORT).show()
+                forceRedraw()
             },
-            chip("🐾 Pet") {
-                PetConfig.cycleNextPet(this)
-                dismissQuickMenu(); forceRedraw()
+            chip("⬇ Pull Down", "#0284C7") {
+                val sbRes = resources.getIdentifier("status_bar_height", "dimen", "android")
+                val sbH = if (sbRes > 0) resources.getDimensionPixelSize(sbRes) else (28 * dp).toInt()
+                val safeY = sbH + d(18)
+                PetConfig.setBarPosY(this, safeY)
+                PetConfig.setPillLocked(this, false)
+                val bv = barView; val blp = barParams
+                if (bv != null && blp != null) {
+                    blp.y = safeY
+                    runCatching { wm.updateViewLayout(bv, blp) }
+                }
+                Toast.makeText(this, "Pill moved below status bar — drag & pinch ready!", Toast.LENGTH_SHORT).show()
             }
         ))
 
-        val lockLabel = if (PetConfig.isPillLocked(this)) "🔓 Unlock Pos" else "🔒 Lock Pos"
+        val lockLabel = if (PetConfig.isPillLocked(this)) "🔓 Unlock" else "🔒 Lock"
         val tempLabel = if (PetConfig.isPillShowTemp(this)) "🌡️ Hide °C" else "🌡️ Show °C"
         addRow(listOf(
             chip(lockLabel, "#0F766E") {
                 val nv = !PetConfig.isPillLocked(this)
                 PetConfig.setPillLocked(this, nv)
-                Toast.makeText(this, if (nv) "Pill position locked" else "Pill unlocked — drag anywhere!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (nv) "Pill position locked" else "Pill unlocked", Toast.LENGTH_SHORT).show()
                 dismissQuickMenu()
             },
             chip(tempLabel) {
                 PetConfig.setPillShowTemp(this, !PetConfig.isPillShowTemp(this))
-                dismissQuickMenu(); detachOverlays(); attachOverlays()
+                liveResizePill(0)
+            },
+            chip("🐾 Pet") {
+                PetConfig.cycleNextPet(this)
+                forceRedraw()
             },
             chip("✨ Assist", "#1E40AF") {
                 dismissQuickMenu()

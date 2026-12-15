@@ -46,7 +46,6 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
         }
         buildUi()
-        UpdateChecker.check(this, silentIfCurrent = true)
     }
 
     override fun onResume() {
@@ -296,10 +295,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         val updateBtn = Button(this).apply {
-            text = "Check for App Updates (Auto-Sync)"
+            text = "Visit PetBar Website for Latest Version"
             setTextColor(Color.WHITE)
             background = cardBg("#181C2E", "#181C2E", 12, 0)
-            setOnClickListener { UpdateChecker.check(this@MainActivity, silentIfCurrent = false) }
+            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PetConfig.WEB_URL))) }
         }
         root.addView(updateBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 

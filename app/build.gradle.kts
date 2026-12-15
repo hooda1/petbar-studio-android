@@ -8,25 +8,19 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.bharatapplabs.petbar"
+        applicationId = "com.bharatapplabs.petbarstudio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "2.1.1"
+        versionCode = 1
+        versionName = "2.2.0"
     }
 
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("petbar-debug.p12")
-            storePassword = "petbar123"
-            keyAlias = "petbar"
-            keyPassword = "petbar123"
-        }
         create("release") {
-            storeFile = file("petbar-debug.p12")
-            storePassword = "petbar123"
-            keyAlias = "petbar"
-            keyPassword = "petbar123"
+            storeFile = file("petbar-clean.p12")
+            storePassword = "petbar2026"
+            keyAlias = "petbarstudio"
+            keyPassword = "petbar2026"
         }
     }
 

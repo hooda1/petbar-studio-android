@@ -27,7 +27,7 @@ jobs:
           gradle-version: "8.7"
 
       - name: Build Direct & Store Release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon
+        run: gradle assembleRelease --no-daemon
 
       - name: Publish Always-Latest APK Release
         uses: softprops/action-gh-release@v2
@@ -36,5 +36,4 @@ jobs:
           name: PetBar Studio (Latest APK)
           make_latest: true
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release.apk

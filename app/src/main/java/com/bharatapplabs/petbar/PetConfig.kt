@@ -2,6 +2,8 @@ package com.bharatapplabs.petbar
 
 import android.content.Context
 import android.graphics.Color
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class PetStyle(
     val id: String,
@@ -10,6 +12,18 @@ data class PetStyle(
     val primary: Int,
     val accent: Int,
     val cheek: Int
+)
+
+data class PetReminder(
+    val id: String,
+    val title: String,
+    val triggerAtMs: Long,
+    val repeatMs: Long = 0L
+)
+
+data class ProactiveSuggestion(
+    val bubbleText: String,
+    val actionCommand: String
 )
 
 object PetConfig {
@@ -198,6 +212,89 @@ object PetConfig {
         if (interests.contains("Music")) pool.add("Good vibes only! 🎧")
         if (interests.contains("Mindfulness")) pool.add("Deep breath in... & out 🌿")
 
+        return pool.random()
+    }
+
+    // Offline Scheduled Reminders & Recurring Habits
+    fun getReminders(ctx: Context): List<PetReminder> {
+        val raw = sp(ctx).getString("reminders_json", "[]") ?: "[]"
+        val out = mutableListOf<PetReminder>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(PetReminder(
+                    o.getString("id"),
+                    o.getString("title"),
+                    o.getLong("triggerAtMs"),
+                    o.optLong("repeatMs", 0L)
+                ))
+            }
+        }
+        return out.sortedBy { it.triggerAtMs }
+    }
+
+    private fun saveReminders(ctx: Context, list: List<PetReminder>) {
+        val arr = JSONArray()
+        for (r in list) {
+            arr.put(JSONObject().apply {
+                put("id", r.id)
+                put("title", r.title)
+                put("triggerAtMs", r.triggerAtMs)
+                put("repeatMs", r.repeatMs)
+            })
+        }
+        sp(ctx).edit().putString("reminders_json", arr.toString()).apply()
+    }
+
+    fun addReminder(ctx: Context, title: String, triggerAtMs: Long, repeatMs: Long = 0L): PetReminder {
+        val list = getReminders(ctx).toMutableList()
+        val item = PetReminder(System.currentTimeMillis().toString() + "_" + (100..999).random(), title, triggerAtMs, repeatMs)
+        list.add(item)
+        saveReminders(ctx, list)
+        return item
+    }
+
+    fun removeReminder(ctx: Context, id: String) {
+        saveReminders(ctx, getReminders(ctx).filterNot { it.id == id })
+    }
+
+    fun popDueReminders(ctx: Context, now: Long): List<PetReminder> {
+        val list = getReminders(ctx)
+        val due = list.filter { it.triggerAtMs <= now }
+        if (due.isEmpty()) return emptyList()
+        val remaining = mutableListOf<PetReminder>()
+        for (r in list) {
+            if (r.triggerAtMs <= now) {
+                if (r.repeatMs > 0L) {
+                    var nextTs = r.triggerAtMs + r.repeatMs
+                    while (nextTs <= now) nextTs += r.repeatMs
+                    remaining.add(r.copy(triggerAtMs = nextTs))
+                }
+            } else {
+                remaining.add(r)
+            }
+        }
+        saveReminders(ctx, remaining)
+        return due
+    }
+
+    fun nextProactiveSuggestion(ctx: Context): ProactiveSuggestion {
+        val age = getAgeMode(ctx)
+        val interests = getInterests(ctx)
+        val pool = mutableListOf(
+            ProactiveSuggestion("Water check? Tap for 1h 💧", "water every 1 hour"),
+            ProactiveSuggestion("Need a reminder? Tap me ⏰", "OPEN_ASSIST"),
+            ProactiveSuggestion("25m focus sprint? Tap me 🍅", "focus 25m")
+        )
+        when (age) {
+            "TEENS" -> pool.add(ProactiveSuggestion("20m study timer? Tap me 📚", "study in 20m"))
+            "PRO" -> pool.add(ProactiveSuggestion("Eye break in 20m? Tap 👀", "eye break in 20m"))
+            "SENIOR" -> pool.add(ProactiveSuggestion("Set a gentle reminder? ☀️", "OPEN_ASSIST"))
+        }
+        if (interests.contains("Fitness")) pool.add(ProactiveSuggestion("Stretch in 30m? Tap 💪", "stretch in 30m"))
+        if (interests.contains("Coding & AI")) pool.add(ProactiveSuggestion("Ship win! 25m focus? 💻", "focus 25m"))
+        if (interests.contains("Mindfulness")) pool.add(ProactiveSuggestion("Breathe break in 15m? 🌿", "deep breath in 15m"))
         return pool.random()
     }
 }

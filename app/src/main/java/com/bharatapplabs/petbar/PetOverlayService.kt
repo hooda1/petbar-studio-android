@@ -70,6 +70,9 @@ class PetOverlayService : Service() {
     private var animPhase = 0f
     private var globalSpeech: String? = null
     private var globalSpeechUntil = 0L
+    private var pendingProactiveCmd: String? = null
+    private var pendingProactiveUntil = 0L
+    private var lastReminderCheckMs = 0L
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -152,6 +155,14 @@ class PetOverlayService : Service() {
                 playChime()
             }
 
+            if (now - lastReminderCheckMs >= 1000L) {
+                lastReminderCheckMs = now
+                val dueList = PetConfig.popDueReminders(this@PetOverlayService, now)
+                for (rem in dueList) {
+                    triggerDueReminder(rem)
+                }
+            }
+
             val freq = PetConfig.getCompanionFreq(this@PetOverlayService)
             if (!isPaused && !hiddenForLandscape && freq > 0 && petViews.isNotEmpty() && now > nextCompanionPopAt && now > globalSpeechUntil) {
                 val intervalMs = if (freq == 2) 38_000L else 120_000L
@@ -159,7 +170,10 @@ class PetOverlayService : Service() {
                     nextCompanionPopAt = now + 20_000L
                 } else {
                     nextCompanionPopAt = now + intervalMs
-                    triggerReaction(PetConfig.nextCompanionQuip(this@PetOverlayService), 4200L)
+                    val sug = PetConfig.nextProactiveSuggestion(this@PetOverlayService)
+                    pendingProactiveCmd = sug.actionCommand
+                    pendingProactiveUntil = now + 6000L
+                    triggerReaction(sug.bubbleText, 5500L)
                     petViews.firstOrNull()?.triggerRandomAntic()
                 }
             }
@@ -264,6 +278,94 @@ class PetOverlayService : Service() {
             .setOngoing(true)
             .build()
         startForeground(101, notif)
+    }
+
+    private fun triggerDueReminder(rem: PetReminder) {
+        PetConfig.addXp(this, 10)
+        triggerReaction("⏰ ${rem.title}", 6000L)
+        playChime()
+        petViews.forEach { it.triggerRandomAntic(forceSpin = true) }
+
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val alertChId = "petbar_reminder_alerts"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(alertChId, "PetBar Reminders", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(ch)
+        }
+        val openPi = PendingIntent.getActivity(
+            this, 4, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(this, alertChId)
+            .setContentTitle("⏰ PetBar Reminder")
+            .setContentText(rem.title)
+            .setSmallIcon(R.drawable.ic_petbar_notif)
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        nm.notify((System.currentTimeMillis() % 100000).toInt(), n)
+
+        showReminderAlertCard(rem)
+    }
+
+    private fun showReminderAlertCard(rem: PetReminder) {
+        dismissQuickMenu()
+        val dp = resources.displayMetrics.density
+        fun d(v: Int) = (v * dp).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(16), d(14), d(16), d(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FA111827"))
+                cornerRadius = d(20).toFloat()
+                setStroke(d(2), Color.parseColor("#00FFA3"))
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = "⏰ PetBar Reminder"
+            textSize = 13f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00FFA3"))
+        })
+        card.addView(TextView(this).apply {
+            text = rem.title
+            textSize = 16f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, d(6), 0, d(12))
+        })
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun pillBtn(label: String, bgHex: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(d(12), d(9), d(12), d(9))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex)); cornerRadius = d(12).toFloat()
+            }
+            setOnClickListener { onClick() }
+        }
+        btnRow.addView(pillBtn("✓ Done", "#059669") {
+            dismissQuickMenu()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+        btnRow.addView(pillBtn("💤 +10m Snooze", "#1D4ED8") {
+            PetConfig.addReminder(this, rem.title, System.currentTimeMillis() + 10 * 60_000L, 0L)
+            Toast.makeText(this, "Snoozed 10 minutes", Toast.LENGTH_SHORT).show()
+            dismissQuickMenu()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(btnRow)
+
+        val mlp = WindowManager.LayoutParams(
+            d(280), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+        card.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) { dismissQuickMenu(); true } else false
+        }
+        quickMenuView = card
+        wm.addView(card, mlp)
     }
 
     private fun showDismissZone() {
@@ -560,45 +662,109 @@ class PetOverlayService : Service() {
         }
 
         card.addView(TextView(this).apply {
-            text = "✨ Pet Companion Assistant"; textSize = 14f
+            text = "✨ Pet Agent & Smart Reminders"; textSize = 14f
             setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, 0, 0, d(8))
+            setPadding(0, 0, 0, d(6))
         })
 
-        fun actionBtn(label: String, bgHex: String, onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label; textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE); setPadding(d(12), d(9), d(12), d(9))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(bgHex)); cornerRadius = d(12).toFloat()
+        // Smart Natural-Language Command Bar
+        val cmdRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val cmdInput = EditText(this).apply {
+            hint = "e.g. water at 3:20 pm, in 15m stretch, 25*48"
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")); textSize = 12f
+            setSingleLine(true)
+            setPadding(d(10), d(8), d(10), d(8))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(10).toFloat() }
+        }
+        val runBtn = TextView(this).apply {
+            text = "▶ Run"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A")); gravity = Gravity.CENTER
+            setPadding(d(11), d(9), d(11), d(9))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#00FFA3")); cornerRadius = d(10).toFloat() }
+        }
+        cmdRow.addView(cmdInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+        cmdRow.addView(runBtn)
+        card.addView(cmdRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = d(8) })
+
+        val statusTv = TextView(this).apply {
+            text = "Try: 'water at 3:20 pm' • 'water every 1h' • 'wifi' • '15% of 800'"
+            textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, d(8))
+        }
+        card.addView(statusTv)
+
+        val remListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun rebuildRemindersList() {
+            remListContainer.removeAllViews()
+            val rems = PetConfig.getReminders(this)
+            if (rems.isNotEmpty()) {
+                remListContainer.addView(TextView(this).apply {
+                    text = "Active Reminders (${rems.size}):"
+                    textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#FDE047"))
+                    setPadding(0, 0, 0, d(4))
+                })
+                for (r in rems.take(4)) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(d(8), d(5), d(8), d(5))
+                        background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(8).toFloat() }
+                    }
+                    val repTag = if (r.repeatMs > 0L) " 🔁" else ""
+                    row.addView(TextView(this).apply {
+                        text = "⏰ ${SmartAgentEngine.formatTime(r.triggerAtMs)} — ${r.title}$repTag"
+                        textSize = 11.5f; setTextColor(Color.WHITE)
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(TextView(this).apply {
+                        text = "✕"; textSize = 12f; setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor("#FB7185")); setPadding(d(8), d(2), d(4), d(2))
+                        setOnClickListener {
+                            PetConfig.removeReminder(this@PetOverlayService, r.id)
+                            rebuildRemindersList()
+                        }
+                    })
+                    remListContainer.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = d(4) })
+                }
             }
-            setOnClickListener { onClick() }
+        }
+        rebuildRemindersList()
+        card.addView(remListContainer)
+
+        runBtn.setOnClickListener {
+            val txt = cmdInput.text.toString().trim()
+            val res = SmartAgentEngine.execute(this, txt)
+            statusTv.text = res.message
+            statusTv.setTextColor(Color.parseColor("#00FFA3"))
+            triggerReaction(res.petBubble, 3600L)
+            if (res.refreshOverlay) {
+                detachOverlays(); attachOverlays(); startForegroundCompat()
+            }
+            if (res.closeSheet) {
+                dismissQuickMenu()
+            } else {
+                cmdInput.setText("")
+                rebuildRemindersList()
+            }
         }
 
-        val btnLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = d(7) }
-
-        val pomoActive = PetConfig.getPomodoroEnd(this) > System.currentTimeMillis()
-        card.addView(actionBtn(if (pomoActive) "⏹ Stop Focus Pomodoro" else "🍅 Start 25-Min Focus Pomodoro", "#0F766E") {
-            if (pomoActive) {
-                PetConfig.setPomodoroEnd(this, 0L); triggerReaction("Focus paused!", 2200L)
-            } else {
-                PetConfig.setPomodoroEnd(this, System.currentTimeMillis() + 25 * 60_000L); triggerReaction("25m Focus ON! 🍅", 3000L)
-            }
-            dismissQuickMenu()
-        }, btnLp)
-
-        card.addView(actionBtn("⏰ Set 15-Min Quick Timer", "#1E40AF") {
-            dismissQuickMenu()
-            runCatching {
-                startActivity(Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                    putExtra(AlarmClock.EXTRA_LENGTH, 15 * 60)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, "PetBar Reminder")
-                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                })
-            }.onFailure { Toast.makeText(this, "Open Clock app to set timer", Toast.LENGTH_SHORT).show() }
-        }, btnLp)
-
-        card.addView(actionBtn("📅 Schedule Calendar Reminder", "#6D28D9") {
+        // Quick 1-Tap Agentic Chips
+        fun chip(label: String, bgHex: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 11f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(d(8), d(7), d(8), d(7))
+            background = GradientDrawable().apply { setColor(Color.parseColor(bgHex)); cornerRadius = d(10).toFloat() }
+            setOnClickListener { onClick() }
+        }
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipRow.addView(chip("💧 1h Water", "#0284C7") {
+            val res = SmartAgentEngine.execute(this, "Drink water every 1 hour")
+            statusTv.text = res.message; statusTv.setTextColor(Color.parseColor("#00FFA3"))
+            triggerReaction(res.petBubble, 3000L); rebuildRemindersList()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(4) })
+        chipRow.addView(chip("🍅 25m Focus", "#0F766E") {
+            val res = SmartAgentEngine.execute(this, "focus 25m")
+            triggerReaction(res.petBubble, 3000L); dismissQuickMenu()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(4) })
+        chipRow.addView(chip("📅 Calendar", "#6D28D9") {
             dismissQuickMenu()
             runCatching {
                 startActivity(Intent(Intent.ACTION_INSERT).apply {
@@ -606,23 +772,9 @@ class PetOverlayService : Service() {
                     putExtra(CalendarContract.Events.TITLE, "PetBar Reminder")
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 })
-            }.onFailure { Toast.makeText(this, "No Calendar app found", Toast.LENGTH_SHORT).show() }
-        }, btnLp)
-
-        val noteInput = EditText(this).apply {
-            hint = "Quick sticky note..."; setText(PetConfig.getQuickNote(this@PetOverlayService))
-            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")); textSize = 12.5f
-            setPadding(d(10), d(8), d(10), d(8))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = d(10).toFloat() }
-        }
-        card.addView(noteInput, btnLp)
-
-        card.addView(actionBtn("📝 Save Sticky Note", "#BE185D") {
-            val txt = noteInput.text.toString().trim()
-            PetConfig.setQuickNote(this, txt)
-            triggerReaction(if (txt.isNotEmpty()) "Saved: $txt" else "Note cleared!", 3000L)
-            dismissQuickMenu()
-        }, btnLp)
+            }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(chipRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(4); bottomMargin = d(8) })
 
         card.addView(TextView(this).apply {
             text = "Close ✕"; textSize = 11.5f; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8"))
@@ -630,7 +782,7 @@ class PetOverlayService : Service() {
         })
 
         val mlp = WindowManager.LayoutParams(
-            d(275), WindowManager.LayoutParams.WRAP_CONTENT,
+            d(305), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
@@ -1099,7 +1251,18 @@ class PetOverlayService : Service() {
                     }
                     if (!moved && !scaling && !longPressFired) {
                         val now = System.currentTimeMillis()
-                        if (now - lastTapTime < 340L) {
+                        val pCmd = pendingProactiveCmd
+                        if (pCmd != null && now < pendingProactiveUntil) {
+                            pendingProactiveCmd = null
+                            pendingProactiveUntil = 0L
+                            if (pCmd == "OPEN_ASSIST") {
+                                showCompanionSheet(lp.x, lp.y)
+                            } else {
+                                val res = SmartAgentEngine.execute(context, pCmd)
+                                triggerReaction(res.petBubble, 3400L)
+                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                            }
+                        } else if (now - lastTapTime < 340L) {
                             localSpeech = "$batteryLevel% • ${latestTempC}°C"
                             localSpeechUntil = now + 2800L
                         } else {

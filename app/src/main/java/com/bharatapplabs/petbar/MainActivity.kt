@@ -210,7 +210,6 @@ class MainActivity : AppCompatActivity() {
             Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this), { v: Boolean -> PetConfig.setShowSignalPet(this, v) }),
             Triple("Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
             Triple("Autonomous Walking & Hopping", PetConfig.isAutoWalk(this), { v: Boolean -> PetConfig.setAutoWalk(this, v) }),
-            Triple("Auto-Start Pets After Phone Restart", PetConfig.isAutoStartBoot(this), { v: Boolean -> PetConfig.setAutoStartBoot(this, v) }),
             Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this), { v: Boolean -> PetConfig.setFpsSaver(this, v) })
         )
         for ((label, checked, setter) in toggles) {

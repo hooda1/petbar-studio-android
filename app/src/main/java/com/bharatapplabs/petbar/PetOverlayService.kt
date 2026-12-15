@@ -739,7 +739,7 @@ class PetOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     inner class DismissZoneView(ctx: Context) : View(ctx) {
-        var hovered = false
+        var isHot = false
             set(value) { if (field != value) { field = value; invalidate() } }
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -748,13 +748,13 @@ class PetOverlayService : Service() {
         }
         override fun onDraw(canvas: Canvas) {
             val dp = resources.displayMetrics.density
-            val r = if (hovered) 38 * dp else 30 * dp
-            bg.color = if (hovered) Color.parseColor("#E6EF4444") else Color.parseColor("#D91E293B")
-            ring.color = if (hovered) Color.WHITE else Color.parseColor("#FF6B6B")
+            val r = if (isHot) 38 * dp else 30 * dp
+            bg.color = if (isHot) Color.parseColor("#E6EF4444") else Color.parseColor("#D91E293B")
+            ring.color = if (isHot) Color.WHITE else Color.parseColor("#FF6B6B")
             ring.strokeWidth = 2.5f * dp
             canvas.drawCircle(width / 2f, height / 2f, r, bg)
             canvas.drawCircle(width / 2f, height / 2f, r, ring)
-            txt.textSize = if (hovered) 24 * dp else 20 * dp
+            txt.textSize = if (isHot) 24 * dp else 20 * dp
             canvas.drawText("✕", width / 2f, height / 2f + 8 * dp, txt)
         }
     }
@@ -893,7 +893,7 @@ class PetOverlayService : Service() {
                             lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
                             lp.y = (startY + dy).coerceIn(0, (screenH - lp.height).coerceAtLeast(0))
                             runCatching { wm.updateViewLayout(this, lp) }
-                            dismissZoneView?.hovered = isOverDismissZone(event.rawX, event.rawY)
+                            dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
                         }
                     }
                     return true
@@ -1084,7 +1084,7 @@ class PetOverlayService : Service() {
                         lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
                         lp.y = (startY + dy).coerceIn(40, (screenH - lp.height - 20).coerceAtLeast(40))
                         runCatching { wm.updateViewLayout(this, lp) }
-                        dismissZoneView?.hovered = isOverDismissZone(event.rawX, event.rawY)
+                        dismissZoneView?.isHot = isOverDismissZone(event.rawX, event.rawY)
                     }
                     return true
                 }

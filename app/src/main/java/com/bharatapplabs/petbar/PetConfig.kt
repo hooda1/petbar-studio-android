@@ -14,6 +14,7 @@ data class PetStyle(
 
 object PetConfig {
     const val VERSION_URL = "https://petbar-studio-web.vercel.app/version.json"
+    const val WEB_URL = "https://petbar-studio-web.vercel.app"
     private const val PREFS = "petbar_prefs"
 
     val PETS = listOf(
@@ -33,6 +34,14 @@ object PetConfig {
 
     fun byId(id: String): PetStyle = PETS.firstOrNull { it.id == id } ?: PETS[0]
 
+    fun cycleNextPet(ctx: Context): PetStyle {
+        val cur = getSelectedPet(ctx)
+        val idx = PETS.indexOfFirst { it.id == cur }.coerceAtLeast(0)
+        val next = PETS[(idx + 1) % PETS.size]
+        setSelectedPet(ctx, next.id)
+        return next
+    }
+
     private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun getSelectedPet(ctx: Context): String = sp(ctx).getString("pet_id", "blue_cat") ?: "blue_cat"
@@ -46,6 +55,9 @@ object PetConfig {
 
     fun isAutoWalk(ctx: Context): Boolean = sp(ctx).getBoolean("auto_walk", true)
     fun setAutoWalk(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_walk", v).apply() }
+
+    fun isAutoStartBoot(ctx: Context): Boolean = sp(ctx).getBoolean("auto_boot", true)
+    fun setAutoStartBoot(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_boot", v).apply() }
 
     fun isFpsSaver(ctx: Context): Boolean = sp(ctx).getBoolean("fps_saver", false)
     fun setFpsSaver(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("fps_saver", v).apply() }

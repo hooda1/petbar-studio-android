@@ -73,7 +73,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(22), dp(18), dp(36))
         }
 
-        // Branded Header
         val title = TextView(this).apply {
             text = "PetBar Studio v${BuildConfig.VERSION_NAME}"
             textSize = 26f
@@ -81,7 +80,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#181C2E"))
         }
         val subtitle = TextView(this).apply {
-            text = "100% Free • Zero Forced Ads • No Accessibility Spying"
+            text = "100% Free • Zero Forced Ads • Hold any pet for Quick Controls"
             textSize = 13f
             setTextColor(Color.parseColor("#0D9488"))
             setTypeface(null, Typeface.BOLD)
@@ -90,7 +89,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(title)
         root.addView(subtitle)
 
-        // Live Battery Health Card
         batteryHealthTv = TextView(this).apply {
             textSize = 13.5f
             setTextColor(Color.parseColor("#1E293B"))
@@ -101,7 +99,6 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(12)
         })
 
-        // Primary Start/Stop CTA
         toggleBtn = Button(this).apply {
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
@@ -124,7 +121,6 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(14)
         })
 
-        // Live Mood Tester Section
         root.addView(sectionHeader("Test Live Pet Expressions (Tap to Preview):"))
         val moodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val moods = listOf("" to "Auto", "CHARGING" to "⚡Charge", "HAPPY" to "😊Happy", "TIRED" to "😴Tired", "PANIC" to "🪫1%")
@@ -148,7 +144,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(moodRow)
         highlightMoodButtons()
 
-        // Size & Position Sliders Card
         val sliderCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0", 16, 1)
@@ -170,8 +165,7 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(12)
         })
 
-        // Multi-Pet Party Mode (1-4)
-        root.addView(sectionHeader("Multi-Pet Party Mode (Tap pets on screen to pet them! ♥):"))
+        root.addView(sectionHeader("Multi-Pet Party Mode (Tap = ♥  |  Double-Tap = Temp  |  Hold = Menu):"))
         val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (cnt in 1..4) {
             val b = Button(this).apply {
@@ -192,7 +186,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(partyRow)
         highlightPartyButtons()
 
-        // 80% / 100% Charge Full Alarm
         root.addView(sectionHeader("Battery Health Charge Alarm:"))
         val alarmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((target, label) in listOf(0 to "Off", 80 to "80% Longevity", 100 to "100% Full")) {
@@ -213,11 +206,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(alarmRow)
         highlightAlarmButtons()
 
-        // Feature Toggles
         val toggles = listOf(
             Triple("Signal Pet Companion (Cheeky Mouse)", PetConfig.isShowSignalPet(this), { v: Boolean -> PetConfig.setShowSignalPet(this, v) }),
             Triple("Floating Interactive Shimeji Pets", PetConfig.isShowFloatingPet(this), { v: Boolean -> PetConfig.setShowFloatingPet(this, v) }),
             Triple("Autonomous Walking & Hopping", PetConfig.isAutoWalk(this), { v: Boolean -> PetConfig.setAutoWalk(this, v) }),
+            Triple("Auto-Start Pets After Phone Restart", PetConfig.isAutoStartBoot(this), { v: Boolean -> PetConfig.setAutoStartBoot(this, v) }),
             Triple("Battery Saver Mode (24 FPS)", PetConfig.isFpsSaver(this), { v: Boolean -> PetConfig.setFpsSaver(this, v) })
         )
         for ((label, checked, setter) in toggles) {
@@ -230,7 +223,6 @@ class MainActivity : AppCompatActivity() {
             root.addView(cb)
         }
 
-        // 12 Free Pets 3-Column Visual Grid (Larger Icons!)
         root.addView(sectionHeader("Choose Your Live Pet (All 12 Free Forever):"))
         val grid = GridLayout(this).apply {
             columnCount = 3
@@ -273,7 +265,26 @@ class MainActivity : AppCompatActivity() {
         })
         highlightPetCards()
 
-        // Trust Guide & Auto-Update Buttons
+        val shareBtn = Button(this).apply {
+            text = "Share PetBar Studio With Friends (100% Free)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = cardBg("#FF4D88", "#FF4D88", 12, 0)
+            setOnClickListener {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "Give your Android a live cute emoji battery + walking screen pets with zero forced ads! Download PetBar Studio free: ${PetConfig.WEB_URL}"
+                    )
+                }
+                startActivity(Intent.createChooser(send, "Share PetBar Studio"))
+            }
+        }
+        root.addView(shareBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(10)
+        })
+
         val guideBtn = Button(this).apply {
             text = "How Screen Overlay Works (100% Private)"
             isAllCaps = false
@@ -337,7 +348,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTrustPermissionGuide(infoOnly: Boolean = false) {
-        val msg = listOf(
+        val lines = listOf(
             "PetBar Studio needs Android's 'Display over other apps' switch so your cute battery pet stays visible above your status bar.",
             "",
             "Quick 5-Second Setup:",
@@ -349,7 +360,8 @@ class MainActivity : AppCompatActivity() {
             "• 100% offline — zero data collected or shared",
             "• Does NOT ask for invasive Accessibility permission",
             "• Zero forced ads — free forever"
-        ).joinToString("\n")
+        )
+        val msg = lines.joinToString(System.lineSeparator())
 
         val builder = AlertDialog.Builder(this)
             .setTitle("Safe 5-Second Setup")

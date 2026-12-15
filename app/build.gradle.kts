@@ -11,12 +11,18 @@ android {
         applicationId = "com.bharatapplabs.petbar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
     }
 
     signingConfigs {
         getByName("debug") {
+            storeFile = file("petbar-debug.p12")
+            storePassword = "petbar123"
+            keyAlias = "petbar"
+            keyPassword = "petbar123"
+        }
+        create("release") {
             storeFile = file("petbar-debug.p12")
             storePassword = "petbar123"
             keyAlias = "petbar"
@@ -31,6 +37,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

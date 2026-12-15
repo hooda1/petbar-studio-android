@@ -14,6 +14,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.RingtoneManager
 import android.os.BatteryManager
 import android.os.Build
@@ -24,6 +26,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
@@ -43,12 +47,14 @@ class PetOverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private var barView: StatusBarOverlayView? = null
+    private var quickMenuView: View? = null
     private val petViews = mutableListOf<FloatingPetView>()
 
     private var batteryLevel = 85
     private var isCharging = false
     private var lastChargingState: Boolean? = null
     private var alarmFiredForCycle = false
+    private var overheatWarnedAt = 0L
 
     private var animPhase = 0f
     private var globalSpeech: String? = null
@@ -84,6 +90,12 @@ class PetOverlayService : Service() {
                     val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 300)
                     latestTempC = tempTenths / 10f
 
+                    val now = System.currentTimeMillis()
+                    if (latestTempC >= 42.0f && now - overheatWarnedAt > 300_000L) {
+                        overheatWarnedAt = now
+                        triggerReaction("Warm ${latestTempC}°C! 🌡️", 4500L)
+                    }
+
                     val st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
                     val nowCharging = plugged != 0 || st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
@@ -94,7 +106,6 @@ class PetOverlayService : Service() {
                     isCharging = nowCharging
                     latestCharging = nowCharging
 
-                    // 80% / 100% Charge Alarm
                     val alarmTarget = PetConfig.getChargeAlarmTarget(this@PetOverlayService)
                     if (alarmTarget > 0 && isCharging && batteryLevel >= alarmTarget && !alarmFiredForCycle) {
                         alarmFiredForCycle = true
@@ -155,10 +166,12 @@ class PetOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_REFRESH -> {
+                dismissQuickMenu()
                 detachOverlays()
                 if (!isPaused) attachOverlays()
             }
             ACTION_TOGGLE_PAUSE -> {
+                dismissQuickMenu()
                 isPaused = !isPaused
                 if (isPaused) detachOverlays() else attachOverlays()
                 startForegroundCompat()
@@ -184,14 +197,149 @@ class PetOverlayService : Service() {
         )
         val actionLabel = if (isPaused) "Resume Pets" else "Hide Pets"
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (isPaused) "PetBar Studio (Paused)" else "PetBar Studio is live")
-            .setContentText("Zero ads • Tap '$actionLabel' anytime")
+            .setContentTitle(if (isPaused) "PetBar Studio (Hidden)" else "PetBar Studio is live")
+            .setContentText("Hold any pet for Quick Menu • Tap '$actionLabel'")
             .setSmallIcon(R.drawable.ic_petbar_notif)
             .setContentIntent(openPi)
             .addAction(0, actionLabel, togglePi)
             .setOngoing(true)
             .build()
         startForeground(101, notif)
+    }
+
+    private fun showQuickMenu(anchorX: Int, anchorY: Int) {
+        dismissQuickMenu()
+        val dp = resources.displayMetrics.density
+        fun d(v: Int) = (v * dp).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(12), d(10), d(12), d(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F2141926"))
+                cornerRadius = d(20).toFloat()
+                setStroke(d(1), Color.parseColor("#AA00FFA3"))
+            }
+        }
+
+        val header = TextView(this).apply {
+            text = "Pet Quick Controls  •  $batteryLevel% (${latestTempC}°C)"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00FFA3"))
+            setPadding(d(4), 0, d(4), d(8))
+        }
+        card.addView(header)
+
+        fun chip(label: String, bgHex: String = "#232B3E", onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(d(10), d(8), d(10), d(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex))
+                cornerRadius = d(12).toFloat()
+            }
+            setOnClickListener { onClick() }
+        }
+
+        // Row 1: Size -, Size +, Next Pet
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val r1Items = listOf(
+            chip("− Smaller") {
+                val next = (PetConfig.getPetSizeDp(this) - 16).coerceAtLeast(56)
+                PetConfig.setPetSizeDp(this, next)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("+ Bigger") {
+                val next = (PetConfig.getPetSizeDp(this) + 16).coerceAtMost(140)
+                PetConfig.setPetSizeDp(this, next)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("🐾 Swap Pet") {
+                val next = PetConfig.cycleNextPet(this)
+                triggerReaction(next.name, 2200L)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            }
+        )
+        r1Items.forEach { v ->
+            row1.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(d(3), 0, d(3), d(6))
+            })
+        }
+        card.addView(row1)
+
+        // Row 2: Walk toggle, Party count, Hide Pets, Open App
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val walkLabel = if (PetConfig.isAutoWalk(this)) "⏸ Stay" else "🚶 Walk"
+        val curCount = PetConfig.getPetCount(this)
+        val nextCount = (curCount % 4) + 1
+        val r2Items = listOf(
+            chip(walkLabel) {
+                PetConfig.setAutoWalk(this, !PetConfig.isAutoWalk(this))
+                dismissQuickMenu()
+            },
+            chip("🎉 ${nextCount} Pets") {
+                PetConfig.setPetCount(this, nextCount)
+                dismissQuickMenu(); detachOverlays(); attachOverlays()
+            },
+            chip("🙈 Hide", "#4C1D3D") {
+                dismissQuickMenu()
+                isPaused = true
+                detachOverlays()
+                startForegroundCompat()
+                Toast.makeText(this, "Pets hidden — tap 'Resume Pets' in notification", Toast.LENGTH_SHORT).show()
+            },
+            chip("⚙️ App", "#0F766E") {
+                dismissQuickMenu()
+                startActivity(Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+            }
+        )
+        r2Items.forEach { v ->
+            row2.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(d(3), 0, d(3), d(6))
+            })
+        }
+        card.addView(row2)
+
+        val closeBtn = TextView(this).apply {
+            text = "Close Menu ✕"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, d(2), 0, 0)
+            setOnClickListener { dismissQuickMenu() }
+        }
+        card.addView(closeBtn)
+
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val mlp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = anchorX.coerceIn(d(12), (screenW - d(300)).coerceAtLeast(d(12)))
+            y = (anchorY - d(130)).coerceIn(d(60), (screenH - d(220)).coerceAtLeast(d(60)))
+        }
+        card.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                dismissQuickMenu()
+                true
+            } else false
+        }
+        quickMenuView = card
+        wm.addView(card, mlp)
+    }
+
+    private fun dismissQuickMenu() {
+        quickMenuView?.let { runCatching { wm.removeView(it) } }
+        quickMenuView = null
     }
 
     private fun attachOverlays() {
@@ -217,7 +365,7 @@ class PetOverlayService : Service() {
             val mainId = PetConfig.getSelectedPet(this)
             val mainIdx = PetConfig.PETS.indexOfFirst { it.id == mainId }.coerceAtLeast(0)
             val sizeDp = PetConfig.getPetSizeDp(this)
-            val pSize = ((sizeDp + 38) * dp).toInt() // Extra headroom for speech bubbles & hearts
+            val pSize = ((sizeDp + 38) * dp).toInt()
             val screenW = resources.displayMetrics.widthPixels
             val screenH = resources.displayMetrics.heightPixels
 
@@ -252,6 +400,7 @@ class PetOverlayService : Service() {
         isPaused = false
         handler.removeCallbacks(ticker)
         runCatching { unregisterReceiver(batteryReceiver) }
+        dismissQuickMenu()
         detachOverlays()
         super.onDestroy()
     }
@@ -331,6 +480,8 @@ class PetOverlayService : Service() {
         private var touchY = 0f
         private var dragging = false
         private var moved = false
+        private var longPressFired = false
+        private var lastTapTime = 0L
         private var vx = if (Random.nextBoolean()) 2.6f else -2.6f
         private var vy = 0f
         private var loveUntil = 0L
@@ -338,6 +489,13 @@ class PetOverlayService : Service() {
         private var localSpeechUntil = 0L
 
         private val loveQuotes = listOf("Purr! ♥", "Hehe! ♥", "Bestie!", "So cozy!", "♡")
+
+        private val longPressRunnable = Runnable {
+            if (dragging && !moved) {
+                longPressFired = true
+                showQuickMenu(lp.x, lp.y)
+            }
+        }
 
         fun stepPhysics() {
             if (dragging || !PetConfig.isAutoWalk(context)) return
@@ -357,7 +515,7 @@ class PetOverlayService : Service() {
 
             vy *= 0.92f
             if (abs(vx) > 3.2f) vx *= 0.94f
-            if (Random.nextInt(180) == 0) vy = -11f // playful occasional hop!
+            if (Random.nextInt(180) == 0) vy = -11f
 
             if (nx != lp.x || ny != lp.y) {
                 lp.x = nx
@@ -397,29 +555,45 @@ class PetOverlayService : Service() {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = true
                     moved = false
+                    longPressFired = false
                     startX = lp.x; startY = lp.y
                     touchX = event.rawX; touchY = event.rawY
+                    handler.removeCallbacks(longPressRunnable)
+                    handler.postDelayed(longPressRunnable, 480L)
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    val screenW = resources.displayMetrics.widthPixels
-                    val screenH = resources.displayMetrics.heightPixels
-                    lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
-                    lp.y = (startY + dy).coerceIn(40, (screenH - lp.height - 40).coerceAtLeast(40))
-                    runCatching { wm.updateViewLayout(this, lp) }
+                    if (abs(dx) > 12 || abs(dy) > 12) {
+                        moved = true
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    if (moved && !longPressFired) {
+                        val screenW = resources.displayMetrics.widthPixels
+                        val screenH = resources.displayMetrics.heightPixels
+                        lp.x = (startX + dx).coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
+                        lp.y = (startY + dy).coerceIn(40, (screenH - lp.height - 40).coerceAtLeast(40))
+                        runCatching { wm.updateViewLayout(this, lp) }
+                    }
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragging = false
-                    if (!moved) {
-                        // Tap-to-Pet! Hearts + happy hop + cute quote
+                    handler.removeCallbacks(longPressRunnable)
+                    if (!moved && !longPressFired) {
                         val now = System.currentTimeMillis()
-                        loveUntil = now + 2200L
-                        localSpeech = loveQuotes[Random.nextInt(loveQuotes.size)]
-                        localSpeechUntil = now + 2200L
+                        if (now - lastTapTime < 340L) {
+                            // Double-Tap: Instant live battery & temperature bubble!
+                            localSpeech = "$batteryLevel% • ${latestTempC}°C"
+                            localSpeechUntil = now + 2800L
+                        } else {
+                            // Single-Tap: Petting hearts + happy hop!
+                            loveUntil = now + 2200L
+                            localSpeech = loveQuotes[Random.nextInt(loveQuotes.size)]
+                            localSpeechUntil = now + 2200L
+                        }
+                        lastTapTime = now
                         invalidate()
                     }
                     return true

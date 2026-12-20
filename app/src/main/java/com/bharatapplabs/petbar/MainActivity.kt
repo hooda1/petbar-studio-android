@@ -31,6 +31,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -44,6 +45,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentHolder: FrameLayout
     private lateinit var navRow: LinearLayout
     private var previewView: StudioPreviewView? = null
+
+    private val pickPhotoLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val ok = PetSpriteBank.saveCustomPhotoFromUri(this, uri)
+            if (ok) {
+                PetConfig.setSelectedPet(this, PetConfig.CUSTOM_PET_ID)
+                refreshOverlayIfRunning()
+                renderAll()
+                Toast.makeText(this, "📸 Custom Photo Pet is LIVE!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Could not load that image — try a PNG or JPG", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val colBg = Color.parseColor("#0B101B")
     private val colCard = Color.parseColor("#141B2D")
@@ -221,7 +236,7 @@ class MainActivity : AppCompatActivity() {
             paint.isFakeBoldText = true
         })
         titleCol.addView(TextView(this).apply {
-            text = "v4.0.1 • ${PetConfig.getEvolutionTitle(this@MainActivity)} • Lv.${PetConfig.getLevel(this@MainActivity)}"
+            text = "v4.1.0 • ${PetConfig.getEvolutionTitle(this@MainActivity)} • Lv.${PetConfig.getLevel(this@MainActivity)}"
             textSize = 11.5f
             setTextColor(colMint)
         })
@@ -552,10 +567,68 @@ class MainActivity : AppCompatActivity() {
         }
         body.addView(evoCard)
 
-        // 6 Featured Illustrated Hero Pets
-        val heroCard = makeCard()
-        heroCard.addView(sectionTitle("Featured Illustrated Hero Pets (6 Free)"))
         val curPet = PetConfig.getSelectedPet(this)
+
+        // Custom Photo / PNG Pet Upload Card
+        val customCard = makeCard()
+        customCard.addView(sectionTitle("📸 Custom Photo / PNG Pet"))
+        customCard.addView(subLabel("Upload any real pet photo, selfie, or transparent PNG sticker — it floats & bounces live!"))
+        val hasCustom = PetSpriteBank.hasCustomPetPhoto(this)
+        val customRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val customBmp = if (hasCustom) PetSpriteBank.loadSprite(this, PetConfig.CUSTOM_PET_ID) else null
+        if (customBmp != null) {
+            customRow.addView(ImageView(this).apply {
+                setImageBitmap(customBmp)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginEnd = dp(10) }
+            })
+        }
+        val customBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        customBtns.addView(pillButton(if (hasCustom) "📤 Change Photo / PNG" else "📤 Upload Photo / PNG", true, colSky) {
+            runCatching { pickPhotoLauncher.launch(arrayOf("image/*")) }.onFailure {
+                Toast.makeText(this, "No photo picker available on device", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                if (hasCustom) bottomMargin = dp(6)
+            }
+        })
+        if (hasCustom) {
+            val subRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val isCustomActive = curPet == PetConfig.CUSTOM_PET_ID
+            subRow.addView(pillButton(if (isCustomActive) "✓ Active Pet" else "Use My Photo", isCustomActive, colMint) {
+                PetConfig.setSelectedPet(this, PetConfig.CUSTOM_PET_ID)
+                refreshOverlayIfRunning()
+                renderAll()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) }
+            })
+            subRow.addView(pillButton("🗑️ Remove", false, colRose) {
+                PetSpriteBank.deleteCustomPhoto(this)
+                if (PetConfig.getSelectedPet(this) == PetConfig.CUSTOM_PET_ID) {
+                    PetConfig.setSelectedPet(this, "blue_cat")
+                }
+                refreshOverlayIfRunning()
+                renderAll()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
+            })
+            customBtns.addView(subRow)
+        }
+        customRow.addView(customBtns)
+        customCard.addView(customRow)
+        body.addView(customCard)
+
+        // 12 Featured Illustrated Hero Pets
+        val heroCard = makeCard()
+        heroCard.addView(sectionTitle("Featured Illustrated Hero Pets (12 Free)"))
         val heroList = PetConfig.PETS.filter { PetSpriteBank.hasIllustratedArt(it.id) }
         for (r in 0 until (heroList.size + 1) / 2) {
             val row = LinearLayout(this).apply {
@@ -607,7 +680,7 @@ class MainActivity : AppCompatActivity() {
 
         // 12 Classic Vector Pets
         val classicCard = makeCard()
-        classicCard.addView(sectionTitle("12 Classic Chibi Pets (All Free)"))
+        classicCard.addView(sectionTitle("6 Classic Chibi Pets (All Free)"))
         val classics = PetConfig.PETS.filterNot { PetSpriteBank.hasIllustratedArt(it.id) }
         for (r in 0 until (classics.size + 2) / 3) {
             val row = LinearLayout(this).apply {

@@ -2,7 +2,6 @@ package com.bharatapplabs.petbar
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -21,16 +20,23 @@ data class AgentActionResult(
 
 object SmartAgentEngine {
 
+    private val NUM_TOKEN = "(?:\\d+(?:\\.\\d+)?|half\\s+an?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty[\\s-]?five|forty|sixty)"
+    private val UNIT_TOKEN = "(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)"
+
     private val AT_TIME_PATTERN = Pattern.compile(
         "(?:at|@)\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?",
         Pattern.CASE_INSENSITIVE
     )
-    private val IN_REL_PATTERN = Pattern.compile(
-        "\\bin\\s+(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\\b",
+    private val REL_PREFIX_PATTERN = Pattern.compile(
+        "\\b(?:in|after|within|for)\\s+($NUM_TOKEN)\\s*$UNIT_TOKEN\\b",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val REL_SUFFIX_PATTERN = Pattern.compile(
+        "\\b($NUM_TOKEN)\\s*$UNIT_TOKEN\\s+(?:later|from\\s+now)\\b",
         Pattern.CASE_INSENSITIVE
     )
     private val EVERY_PATTERN = Pattern.compile(
-        "\\bevery\\s+(\\d+)\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\\b",
+        "\\bevery\\s+(?:($NUM_TOKEN)\\s*)?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\\b",
         Pattern.CASE_INSENSITIVE
     )
     private val PCT_OF_PATTERN = Pattern.compile(
@@ -41,6 +47,51 @@ object SmartAgentEngine {
         "^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([+\\-*/x×÷])\\s*(-?\\d+(?:\\.\\d+)?)\\s*$"
     )
 
+    private fun parseAmount(token: String?): Double {
+        val clean = token?.trim()?.lowercase(Locale.getDefault())?.replace("-", " ")?.replace(Regex("\\s+"), " ") ?: return 1.0
+        clean.toDoubleOrNull()?.let { return it }
+        return when (clean) {
+            "half a", "half an", "half" -> 0.5
+            "a", "an", "one" -> 1.0
+            "two" -> 2.0
+            "three" -> 3.0
+            "four" -> 4.0
+            "five" -> 5.0
+            "six" -> 6.0
+            "seven" -> 7.0
+            "eight" -> 8.0
+            "nine" -> 9.0
+            "ten" -> 10.0
+            "fifteen" -> 15.0
+            "twenty" -> 20.0
+            "thirty" -> 30.0
+            "forty" -> 40.0
+            "forty five" -> 45.0
+            "sixty" -> 60.0
+            else -> 1.0
+        }
+    }
+
+    private fun unitToMs(amount: Double, unitRaw: String?): Long {
+        val unit = unitRaw?.lowercase(Locale.getDefault()) ?: "m"
+        val mul = when {
+            unit.startsWith("h") -> 3_600_000.0
+            unit.startsWith("s") -> 1_000.0
+            else -> 60_000.0
+        }
+        return (amount * mul).roundToLong().coerceAtLeast(1_000L)
+    }
+
+    private fun formatDurationShort(ms: Long): String {
+        val totalMin = (ms / 60_000L).toInt()
+        return when {
+            ms < 60_000L -> "${(ms / 1000L).coerceAtLeast(1)}s"
+            totalMin % 60 == 0 && totalMin >= 60 -> "${totalMin / 60}h"
+            totalMin > 60 -> "${totalMin / 60}h ${totalMin % 60}m"
+            else -> "${totalMin}m"
+        }
+    }
+
     fun execute(ctx: Context, rawInput: String): AgentActionResult {
         val raw = rawInput.trim()
         if (raw.isEmpty()) {
@@ -48,38 +99,42 @@ object SmartAgentEngine {
         }
         val lower = raw.lowercase(Locale.getDefault())
 
-        // 1. Recurring habit reminder ("water every 1 hour", "blink every 20m")
+        // 1. Recurring habit reminder ("water every 1 hour", "every hour hydrate", "blink every 20m")
         val everyMatcher = EVERY_PATTERN.matcher(raw)
         if (everyMatcher.find()) {
-            val amount = everyMatcher.group(1)?.toLongOrNull() ?: 30L
-            val unit = everyMatcher.group(2)?.lowercase(Locale.getDefault()) ?: "m"
-            val repeatMs = if (unit.startsWith("h")) amount * 3_600_000L else amount * 60_000L
+            val amount = parseAmount(everyMatcher.group(1))
+            val unit = everyMatcher.group(2) ?: "m"
+            val repeatMs = unitToMs(amount, unit)
             val title = cleanReminderTitle(raw, everyMatcher.group(0) ?: "")
             val triggerAt = System.currentTimeMillis() + repeatMs
             PetConfig.addReminder(ctx, title, triggerAt, repeatMs)
+            val durLabel = formatDurationShort(repeatMs)
             return AgentActionResult(
-                "Recurring reminder set: \"$title\" every $amount ${if (unit.startsWith("h")) "hr" else "min"}",
-                "Every $amount${if (unit.startsWith("h")) "h" else "m"}: $title 🔁",
+                "Recurring reminder set: \"$title\" every $durLabel",
+                "Every $durLabel: $title 🔁",
                 closeSheet = false
             )
         }
 
-        // 2. Relative reminder/timer ("in 15 min", "water in 20m")
-        val inMatcher = IN_REL_PATTERN.matcher(raw)
-        if (inMatcher.find()) {
-            val amount = inMatcher.group(1)?.toLongOrNull() ?: 10L
-            val unit = inMatcher.group(2)?.lowercase(Locale.getDefault()) ?: "m"
-            val deltaMs = when {
-                unit.startsWith("h") -> amount * 3_600_000L
-                unit.startsWith("s") -> amount * 1_000L
-                else -> amount * 60_000L
-            }
-            val title = cleanReminderTitle(raw, inMatcher.group(0) ?: "")
+        // 2. Relative reminder/timer ("after 1 hour", "in 15 min", "after half an hour", "2 hours later", "water in 20m")
+        val relPrefix = REL_PREFIX_PATTERN.matcher(raw)
+        val relSuffix = REL_SUFFIX_PATTERN.matcher(raw)
+        val matchedRel = when {
+            relPrefix.find() -> Triple(relPrefix.group(0) ?: "", relPrefix.group(1), relPrefix.group(2))
+            relSuffix.find() -> Triple(relSuffix.group(0) ?: "", relSuffix.group(1), relSuffix.group(2))
+            else -> null
+        }
+        if (matchedRel != null) {
+            val (matchedStr, amtTok, unitTok) = matchedRel
+            val amount = parseAmount(amtTok)
+            val deltaMs = unitToMs(amount, unitTok)
+            val title = cleanReminderTitle(raw, matchedStr)
             val triggerAt = System.currentTimeMillis() + deltaMs
             PetConfig.addReminder(ctx, title, triggerAt, 0L)
             val timeStr = formatTime(triggerAt)
+            val durLabel = formatDurationShort(deltaMs)
             return AgentActionResult(
-                "Reminder set for $timeStr: \"$title\"",
+                "Reminder set (+${durLabel} • $timeStr): \"$title\"",
                 "⏰ $timeStr: $title",
                 closeSheet = false
             )
@@ -105,7 +160,9 @@ object SmartAgentEngine {
                 set(Calendar.MINUTE, minute.coerceIn(0, 59))
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
-                if (timeInMillis <= System.currentTimeMillis()) {
+                if (lower.contains("tomorrow")) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                } else if (timeInMillis <= System.currentTimeMillis()) {
                     add(Calendar.DAY_OF_YEAR, 1)
                 }
             }
@@ -286,6 +343,8 @@ object SmartAgentEngine {
             s = s.replace(matchedTime, " ", ignoreCase = true)
         }
         s = s.replace(Regex("(?i)^\\s*(please\\s+)?(remind\\s+me\\s*(to|of|about)?|remember\\s*(to)?|set\\s+(a\\s+)?(reminder|alarm|timer)\\s*(for|to|of)?|schedule\\s*(a)?|calendar\\s*)"), " ")
+        s = s.replace(Regex("(?i)\\b(tomorrow)\\b"), " ")
+        s = s.replace(Regex("(?i)^\\s*(to|for|of|about)\\s+"), " ")
         s = s.replace(Regex("\\s+"), " ").trim().trim('-', ':', ',')
         if (s.isEmpty()) return "Reminder"
         return s.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }

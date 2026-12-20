@@ -1037,7 +1037,8 @@ class PetOverlayService : Service() {
         if (PetConfig.isShowFloatingPet(this)) {
             val count = PetConfig.getPetCount(this)
             val mainId = PetConfig.getSelectedPet(this)
-            val mainIdx = PetConfig.PETS.indexOfFirst { it.id == mainId }.coerceAtLeast(0)
+            val mainPet = PetConfig.byId(mainId)
+            val illustratedPool = PetConfig.PETS.filter { PetSpriteBank.hasIllustratedArt(it.id) && it.id != mainId }
             val sizeDp = PetConfig.getPetSizeDp(this)
             val pSize = ((sizeDp + 44) * dp).toInt()
             val ghost = PetConfig.isGhostMode(this)
@@ -1048,7 +1049,11 @@ class PetOverlayService : Service() {
             }
 
             for (i in 0 until count) {
-                val petStyle = PetConfig.PETS[(mainIdx + i) % PetConfig.PETS.size]
+                val petStyle = if (i == 0) {
+                    mainPet
+                } else {
+                    illustratedPool[(i - 1) % illustratedPool.size]
+                }
                 val lp = WindowManager.LayoutParams(
                     pSize, pSize,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

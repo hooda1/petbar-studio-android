@@ -33,25 +33,32 @@ object PetConfig {
     const val WEB_URL = "https://petbar-studio-web.vercel.app"
     private const val PREFS = "petbar_studio_v3"
 
+    const val CUSTOM_PET_ID = "custom_photo"
+    val CUSTOM_PET_STYLE = PetStyle(
+        CUSTOM_PET_ID, "My Photo Pet", "CUSTOM",
+        Color.parseColor("#00FFA3"), Color.parseColor("#38BDF8"), Color.parseColor("#FF7675")
+    )
+
+    // 12 Full-Body Illustrated Hero Pets first (zero circle blobs in multi-pet swarm), followed by 6 classic chibi pets
     val PETS = listOf(
         PetStyle("blue_cat", "Sly Blue Cat", "CAT", Color.parseColor("#7794B2"), Color.parseColor("#4B6584"), Color.parseColor("#FF9EAA")),
-        PetStyle("cheeky_mouse", "Cheeky Mouse", "BEAR", Color.parseColor("#C98E5B"), Color.parseColor("#8D5B34"), Color.parseColor("#FF9FF3")),
-        PetStyle("grumpy_bulldog", "Grumpy Bulldog", "BULLDOG", Color.parseColor("#B0A8B9"), Color.parseColor("#6D6875"), Color.parseColor("#FF8FA3")),
-        PetStyle("naughty_tabby", "Naughty Tabby", "CAT", Color.parseColor("#FF9F43"), Color.parseColor("#D35400"), Color.parseColor("#FF7675")),
-        PetStyle("mochi_cat", "Mochi Cat", "CAT", Color.parseColor("#FFF4E4"), Color.parseColor("#FF9F43"), Color.parseColor("#FF7675")),
         PetStyle("pochi_shiba", "Pochi Shiba", "SHIBA", Color.parseColor("#FDCB6E"), Color.parseColor("#E17055"), Color.parseColor("#FF7675")),
-        PetStyle("diwali_pup", "Diwali Pup", "SHIBA", Color.parseColor("#FFEAA7"), Color.parseColor("#D63031"), Color.parseColor("#FD79A8")),
-        PetStyle("kumo_ghost", "Kumo Ghost", "GHOST", Color.parseColor("#EAF6FF"), Color.parseColor("#74B9FF"), Color.parseColor("#A29BFE")),
-        PetStyle("pipi_duck", "Pipi Duck", "DUCK", Color.parseColor("#FFE47A"), Color.parseColor("#E67E22"), Color.parseColor("#FF7675")),
-        PetStyle("boba_bear", "Boba Bear", "BEAR", Color.parseColor("#D7A86E"), Color.parseColor("#8D5B4C"), Color.parseColor("#FF9FF3")),
-        PetStyle("kitsu_fox", "Kitsu Fox", "FOX", Color.parseColor("#FF7F50"), Color.parseColor("#2D3436"), Color.parseColor("#FFB8B8")),
-        PetStyle("panda_bean", "Panda Bean", "PANDA", Color.parseColor("#F8FAFC"), Color.parseColor("#1E293B"), Color.parseColor("#FDA4AF")),
-        PetStyle("matcha_frog", "Matcha Frog", "FROG", Color.parseColor("#86EFAC"), Color.parseColor("#16A34A"), Color.parseColor("#FDA4AF")),
-        PetStyle("corgi_cloud", "Corgi Cloud", "SHIBA", Color.parseColor("#FDBA74"), Color.parseColor("#EA580C"), Color.parseColor("#FCA5A5")),
         PetStyle("chibi_bunny", "Chibi Bunny", "BUNNY", Color.parseColor("#FDF2F8"), Color.parseColor("#F472B6"), Color.parseColor("#FDA4AF")),
+        PetStyle("pixel_dragon", "Pixel Dragon", "DRAGON", Color.parseColor("#6EE7B7"), Color.parseColor("#047857"), Color.parseColor("#FDE047")),
+        PetStyle("naughty_tabby", "Naughty Tabby", "CAT", Color.parseColor("#FF9F43"), Color.parseColor("#D35400"), Color.parseColor("#FF7675")),
+        PetStyle("panda_bean", "Panda Bean", "PANDA", Color.parseColor("#F8FAFC"), Color.parseColor("#1E293B"), Color.parseColor("#FDA4AF")),
+        PetStyle("kitsu_fox", "Kitsu Fox", "FOX", Color.parseColor("#FF7F50"), Color.parseColor("#2D3436"), Color.parseColor("#FFB8B8")),
+        PetStyle("corgi_cloud", "Corgi Cloud", "SHIBA", Color.parseColor("#FDBA74"), Color.parseColor("#EA580C"), Color.parseColor("#FCA5A5")),
+        PetStyle("matcha_frog", "Matcha Frog", "FROG", Color.parseColor("#86EFAC"), Color.parseColor("#16A34A"), Color.parseColor("#FDA4AF")),
         PetStyle("cosmic_axolotl", "Axolotl Spark", "AXOLOTL", Color.parseColor("#FBCFE8"), Color.parseColor("#EC4899"), Color.parseColor("#F43F5E")),
         PetStyle("sleepy_koala", "Sleepy Koala", "KOALA", Color.parseColor("#CBD5E1"), Color.parseColor("#64748B"), Color.parseColor("#FDA4AF")),
-        PetStyle("pixel_dragon", "Pixel Dragon", "DRAGON", Color.parseColor("#6EE7B7"), Color.parseColor("#047857"), Color.parseColor("#FDE047"))
+        PetStyle("kumo_ghost", "Kumo Ghost", "GHOST", Color.parseColor("#EAF6FF"), Color.parseColor("#74B9FF"), Color.parseColor("#A29BFE")),
+        PetStyle("cheeky_mouse", "Cheeky Mouse", "BEAR", Color.parseColor("#C98E5B"), Color.parseColor("#8D5B34"), Color.parseColor("#FF9FF3")),
+        PetStyle("grumpy_bulldog", "Grumpy Bulldog", "BULLDOG", Color.parseColor("#B0A8B9"), Color.parseColor("#6D6875"), Color.parseColor("#FF8FA3")),
+        PetStyle("mochi_cat", "Mochi Cat", "CAT", Color.parseColor("#FFF4E4"), Color.parseColor("#FF9F43"), Color.parseColor("#FF7675")),
+        PetStyle("diwali_pup", "Diwali Pup", "SHIBA", Color.parseColor("#FFEAA7"), Color.parseColor("#D63031"), Color.parseColor("#FD79A8")),
+        PetStyle("pipi_duck", "Pipi Duck", "DUCK", Color.parseColor("#FFE47A"), Color.parseColor("#E67E22"), Color.parseColor("#FF7675")),
+        PetStyle("boba_bear", "Boba Bear", "BEAR", Color.parseColor("#D7A86E"), Color.parseColor("#8D5B4C"), Color.parseColor("#FF9FF3"))
     )
 
     val HATS = listOf(
@@ -84,12 +91,18 @@ object PetConfig {
         "Study", "Business", "Music", "Mindfulness"
     )
 
-    fun byId(id: String): PetStyle = PETS.firstOrNull { it.id == id } ?: PETS[0]
+    fun byId(id: String): PetStyle {
+        if (id == CUSTOM_PET_ID) return CUSTOM_PET_STYLE
+        return PETS.firstOrNull { it.id == id } ?: PETS[0]
+    }
 
     fun cycleNextPet(ctx: Context): PetStyle {
+        val pool = mutableListOf<PetStyle>()
+        if (PetSpriteBank.hasCustomPetPhoto(ctx)) pool.add(CUSTOM_PET_STYLE)
+        pool.addAll(PETS.filter { PetSpriteBank.hasIllustratedArt(it.id) })
         val cur = getSelectedPet(ctx)
-        val idx = PETS.indexOfFirst { it.id == cur }.coerceAtLeast(0)
-        val next = PETS[(idx + 1) % PETS.size]
+        val idx = pool.indexOfFirst { it.id == cur }.coerceAtLeast(0)
+        val next = pool[(idx + 1) % pool.size]
         setSelectedPet(ctx, next.id)
         return next
     }

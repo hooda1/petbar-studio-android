@@ -56,6 +56,7 @@ class PetOverlayService : Service() {
         const val ACTION_TOGGLE_GHOST = "com.bharatapplabs.petbar.TOGGLE_GHOST"
         const val ACTION_VOICE_REPLY = "com.bharatapplabs.petbar.VOICE_REPLY"
         const val ACTION_TOSS_YARN = "com.bharatapplabs.petbar.TOSS_YARN"
+        const val ACTION_RUN_DEMO = "com.bharatapplabs.petbar.RUN_DEMO"
         var isRunning = false
         var isPaused = false
         var latestLevel = 85
@@ -293,6 +294,9 @@ class PetOverlayService : Service() {
             }
             ACTION_TOSS_YARN -> {
                 spawnYarnBall()
+            }
+            ACTION_RUN_DEMO -> {
+                runLiveDemoSequence()
             }
         }
         return START_STICKY
@@ -2028,6 +2032,126 @@ class PetOverlayService : Service() {
             canvas.drawArc(RectF(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f), 20f, 140f, false, linePaint)
             canvas.drawArc(RectF(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f), 200f, 130f, false, linePaint)
         }
+    }
+
+
+    private fun launchVoiceAgent() {
+        val i = Intent(this, VoiceAgentActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(i) }
+    }
+
+    private fun despawnYarnBall() {
+        yarnActive = false
+        yarnBallView?.let { runCatching { wm.removeView(it) } }
+        yarnBallView = null
+        yarnBallParams = null
+    }
+
+    private fun spawnYarnBall() {
+        despawnYarnBall()
+        val dp = resources.displayMetrics.density
+        val size = (44f * dp).toInt()
+        val screenW = resources.displayMetrics.widthPixels
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val lp = WindowManager.LayoutParams(
+            size,
+            size,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenW / 2 - size / 2).coerceAtLeast(0)
+            y = (160f * dp).toInt()
+        }
+        val ball = YarnBallView(this, lp)
+        yarnBallView = ball
+        yarnBallParams = lp
+        yarnCenterX = lp.x + size / 2f
+        yarnCenterY = lp.y + size / 2f
+        yarnActive = true
+        runCatching { wm.addView(ball, lp) }
+        handler.postDelayed({ if (yarnActive && yarnBallView === ball) despawnYarnBall() }, 9000L)
+    }
+
+    private fun showRadialWheel(anchorX: Int, anchorY: Int) {
+        dismissQuickMenu()
+        val dp = resources.displayMetrics.density
+        val size = (240f * dp).toInt()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val lp = WindowManager.LayoutParams(
+            size,
+            size,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (anchorX - size / 2).coerceIn(0, (screenW - size).coerceAtLeast(0))
+            y = (anchorY - size / 2).coerceIn((48f * dp).toInt(), (screenH - size - (48f * dp).toInt()).coerceAtLeast(0))
+        }
+        val wheel = RadialWheelView(this, anchorX, anchorY)
+        quickMenuView = wheel
+        runCatching { wm.addView(wheel, lp) }
+    }
+
+    private fun runLiveDemoSequence() {
+        val savedLevel = batteryLevel
+        val savedCharging = isCharging
+        // Phase 1: 1% Critical Panic (0s - 3.5s)
+        batteryLevel = 1
+        latestLevel = 1
+        isCharging = false
+        latestCharging = false
+        PetConfig.setMoodOverride(this, "PANIC")
+        triggerReaction("1% LEFT!! PLUG ME IN! 😱", 3400L)
+        forceRedraw()
+
+        // Phase 2: Fast Charging Celebration (3.5s - 6.8s)
+        handler.postDelayed({
+            batteryLevel = 88
+            latestLevel = 88
+            isCharging = true
+            latestCharging = true
+            PetConfig.setMoodOverride(this, "CHARGING")
+            triggerReaction("CHARGING! INSTANT PEACE ⚡", 3200L)
+            forceRedraw()
+        }, 3500L)
+
+        // Phase 3: Glowing Yarn Ball Play (6.8s - 10.5s)
+        handler.postDelayed({
+            PetConfig.setMoodOverride(this, "")
+            spawnYarnBall()
+            triggerReaction("YARN TIME! 🧶", 3200L)
+            forceRedraw()
+        }, 6800L)
+
+        // Phase 4: Restore real battery state (11.0s)
+        handler.postDelayed({
+            batteryLevel = savedLevel
+            latestLevel = savedLevel
+            isCharging = savedCharging
+            latestCharging = savedCharging
+            PetConfig.setMoodOverride(this, "")
+            forceRedraw()
+        }, 11000L)
     }
 
 }

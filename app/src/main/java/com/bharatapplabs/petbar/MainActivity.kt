@@ -221,7 +221,7 @@ class MainActivity : AppCompatActivity() {
             paint.isFakeBoldText = true
         })
         titleCol.addView(TextView(this).apply {
-            text = "v4.0 • ${PetConfig.getEvolutionTitle(this@MainActivity)} • Lv.${PetConfig.getLevel(this@MainActivity)}"
+            text = "v4.0.1 • ${PetConfig.getEvolutionTitle(this@MainActivity)} • Lv.${PetConfig.getLevel(this@MainActivity)}"
             textSize = 11.5f
             setTextColor(colMint)
         })
@@ -300,6 +300,39 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startOrStopOverlays() }
         }
         body.addView(masterBtn)
+
+        val demoBtn = Button(this).apply {
+            text = "🎬  1-TAP LIVE DEMO (1% PANIC → CHARGE → YARN)"
+            isAllCaps = false
+            textSize = 13f
+            paint.isFakeBoldText = true
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#18253A"))
+                setStroke(dp(1), colViolet)
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                bottomMargin = dp(12)
+            }
+            setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "Enable Overlay Permission first", Toast.LENGTH_SHORT).show()
+                    startOrStopOverlays()
+                    return@setOnClickListener
+                }
+                val svcIntent = Intent(this@MainActivity, PetOverlayService::class.java).apply {
+                    action = PetOverlayService.ACTION_RUN_DEMO
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svcIntent)
+                } else {
+                    startService(svcIntent)
+                }
+                Toast.makeText(this@MainActivity, "🎬 10s Live Demo started! Go to Home screen to watch/record", Toast.LENGTH_LONG).show()
+            }
+        }
+        body.addView(demoBtn)
 
         // 1-Tap Theme Presets
         val presetCard = makeCard()
